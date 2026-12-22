@@ -65,6 +65,14 @@
   <main id="v-main" class="hidden"><section id="page-proc" class="page"></section></main>
 </div>
 
+<div id="upd-modal" class="upd-modal hidden" role="dialog" aria-modal="true">
+  <div class="upd-box">
+    <h3>มีโปรแกรมรุ่นใหม่ <span id="upd-m-ver"></span></h3>
+    <p>ดาวน์โหลดไว้แล้ว ติดตั้งตอนนี้ใช้เวลาไม่กี่วินาที แล้วโปรแกรมจะเปิดใหม่เอง ข้อมูลในเครื่องและการล็อกอินไม่หาย</p>
+    <p id="upd-m-dirty" class="small" style="color:#b54708" hidden>มีงานที่แก้แล้วยังไม่ได้บันทึก — บันทึกก่อน แล้วค่อยกดติดตั้ง</p>
+    <div class="row"><button id="upd-m-now" class="sbtn primary">ติดตั้งตอนนี้</button><button id="upd-m-later" class="sbtn">ไว้ทีหลัง (ติดตั้งตอนปิดโปรแกรม)</button></div>
+  </div>
+</div>
 <div id="toast" class="toast" hidden></div>
 <div id="load-ov" class="load-ov" hidden role="status" aria-live="polite">
   <div class="lo-box">

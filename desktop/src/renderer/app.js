@@ -93,22 +93,28 @@ window.__afterProcCall = (name) => {
   run('state').then((s) => { render(s); if (s.pending > before && /Save/.test(name)) A.toast('ออฟไลน์: บันทึกในเครื่องแล้ว จะส่งขึ้นเซิร์ฟเวอร์เองเมื่อกลับมาออนไลน์'); }).catch(() => {});
 };
 
-// ---------- อัปเดตโปรแกรม ----------
+// ---------- อัปเดตโปรแกรม: ตรวจเองตอนเปิดและทุก 1 ชม. ดาวน์โหลดเบื้องหลัง แล้วถามก่อนติดตั้ง ----------
+let askedVersion = ''; let laterVersion = '';
+const dirtyNow = () => !!(window.ProcUI && window.ProcUI.isDirty && window.ProcUI.isDirty());
 function renderUpdate(u) {
-  const show = { available: 'มีรุ่นใหม่ ' + u.version + ' พร้อมให้อัปเดต (ข้อมูลและการล็อกอินไม่หาย)', downloading: 'กำลังดาวน์โหลดรุ่น ' + u.version + ' … ' + u.percent + '%', ready: 'ดาวน์โหลดรุ่น ' + u.version + ' แล้ว กดเพื่อติดตั้งและเปิดโปรแกรมใหม่', error: u.message }[u.status];
+  if (u.status === 'ready' && askedVersion !== u.version) { askedVersion = u.version; $('upd-m-ver').textContent = u.version; $('upd-m-dirty').hidden = !dirtyNow(); $('upd-modal').classList.remove('hidden'); }
+  const show = { downloading: 'กำลังดาวน์โหลดรุ่นใหม่ ' + u.version + ' เบื้องหลัง … ' + u.percent + '% (ใช้งานต่อได้ตามปกติ)',
+    ready: laterVersion === u.version ? 'รุ่น ' + u.version + ' จะติดตั้งให้เองตอนปิดโปรแกรม' : '', error: u.message }[u.status];
   $('upd').classList.toggle('hidden', !show);
   $('upd-msg').textContent = show || '';
-  $('upd-btn').classList.toggle('hidden', !['available', 'ready', 'error'].includes(u.status));
-  $('upd-btn').textContent = u.status === 'ready' ? 'ติดตั้งและเปิดใหม่' : u.status === 'error' ? 'ลองอีกครั้ง' : 'อัปเดต';
+  $('upd-btn').classList.toggle('hidden', !['ready', 'error'].includes(u.status));
+  $('upd-btn').textContent = u.status === 'ready' ? 'ติดตั้งตอนนี้' : 'ลองอีกครั้ง';
   $('upd-btn').dataset.st = u.status;
   $('s-ver').textContent = u.current || '';
-  $('s-upd-msg').textContent = { checking: 'กำลังตรวจ…', latest: 'เป็นรุ่นล่าสุดแล้ว', available: 'มีรุ่นใหม่ ' + u.version, downloading: 'กำลังดาวน์โหลด ' + u.percent + '%', ready: 'พร้อมติดตั้งรุ่น ' + u.version, error: u.message, dev: u.message }[u.status] || '';
+  $('s-upd-msg').textContent = { checking: 'กำลังตรวจ…', latest: 'เป็นรุ่นล่าสุดแล้ว (โปรแกรมตรวจเองตอนเปิดและทุก 1 ชั่วโมง)', downloading: 'กำลังดาวน์โหลด ' + u.percent + '%', ready: 'ดาวน์โหลดรุ่น ' + u.version + ' แล้ว พร้อมติดตั้ง', error: u.message, dev: u.message }[u.status] || '';
 }
-$('upd-btn').onclick = () => {
-  const st = $('upd-btn').dataset.st;
-  if (st === 'ready') { if (window.ProcUI && window.ProcUI.isDirty && window.ProcUI.isDirty()) return showErr('บันทึกงานที่แก้อยู่ก่อนติดตั้งอัปเดต'); run('updateInstall'); }
-  else if (st === 'error') run('updateCheck'); else run('updateDownload');
-};
+function installNow() {
+  if (dirtyNow()) { $('upd-m-dirty').hidden = false; return showErr('บันทึกงานที่แก้อยู่ก่อนติดตั้งอัปเดต'); }
+  run('updateInstall');
+}
+$('upd-m-now').onclick = installNow;
+$('upd-m-later').onclick = () => { laterVersion = askedVersion; $('upd-modal').classList.add('hidden'); run('updateState').then(renderUpdate).catch(() => {}); };
+$('upd-btn').onclick = () => { if ($('upd-btn').dataset.st === 'ready') installNow(); else run('updateCheck'); };
 $('s-upd').onclick = () => run('updateCheck').then(renderUpdate).catch((e) => showErr(e.message));
 window.api.onUpdate(renderUpdate);
 run('updateState').then(renderUpdate).catch(() => {});

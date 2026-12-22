@@ -60,6 +60,16 @@ app.whenReady().then(async () => {
     await until("document.getElementById('pending').classList.contains('hidden')", 'ส่งคิวแล้ว');
     ok(m.st.procs.PR00001.proc.subject === 'แก้ตอนออฟไลน์', 'กลับมาออนไลน์: กดดึงข้อมูลแล้วส่งงานที่ค้างขึ้นเซิร์ฟเวอร์');
     ok(await js("document.getElementById('err').classList.contains('hidden')"), 'ไม่มีข้อผิดพลาดค้างบนจอ');
+    // อัปเดต: ดาวน์โหลดเบื้องหลัง → เด้งถาม → ไว้ทีหลัง = แถบ "ติดตั้งตอนปิดโปรแกรม"
+    win.webContents.send('update', { status: 'downloading', version: '9.9.9', percent: 40, current: '0.6.2' });
+    await until("document.getElementById('upd-msg').textContent.includes('เบื้องหลัง')", 'แถบดาวน์โหลดเบื้องหลัง');
+    win.webContents.send('update', { status: 'ready', version: '9.9.9', percent: 100, current: '0.6.2' });
+    await until("!document.getElementById('upd-modal').classList.contains('hidden')", 'เด้งถามติดตั้ง');
+    await shot('d2b-update-ask');
+    await js("document.getElementById('upd-m-later').click()");
+    win.webContents.send('update', { status: 'ready', version: '9.9.9', percent: 100, current: '0.6.2' });
+    await until("document.getElementById('upd-modal').classList.contains('hidden') && document.getElementById('upd-msg').textContent.includes('ตอนปิดโปรแกรม')", 'แถบติดตั้งตอนปิด');
+    ok(true, 'อัปเดต: ดาวน์โหลดเบื้องหลัง เด้งถาม และเลือกไว้ทีหลังได้ (ไม่ถามซ้ำ)');
     m.st.offline = false;
     Object.values(m.st.sessions).forEach((s) => { s.revoked = true; });
     await js("document.getElementById('btn-sync').click()");

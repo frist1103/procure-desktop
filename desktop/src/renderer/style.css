@@ -17,3 +17,6 @@
 .auth .row { display:flex; gap:8px; margin-top:8px; align-items:center; }
 .auth hr { border:0; border-top:1px solid #e3e7ee; margin:16px 0 8px; }
 #v-main { max-width:none; padding:12px 16px; }
+.upd-modal { position:fixed; inset:0; background:rgba(16,24,40,.35); display:flex; align-items:center; justify-content:center; z-index:90; }
+.upd-box { background:#fff; border-radius:14px; padding:20px 24px; max-width:460px; box-shadow:0 8px 28px rgba(16,24,40,.2); }
+.upd-box h3 { margin-top:0; } .upd-box .row { display:flex; gap:8px; flex-wrap:wrap; margin-top:12px; }

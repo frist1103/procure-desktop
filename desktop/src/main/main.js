@@ -65,6 +65,8 @@ function boot(opt) {
   handle('updateInstall', () => upd.install());
   handle('appInfo', () => ({ version: require('../../package.json').version, dataDir: client.dataDir }));
   createWindow();
+  // ตรวจอัปเดตหลังหน้าจอพร้อม (ก่อนนี้ตรวจก่อนหน้าจอพร้อม แถบแจ้งอาจไม่ขึ้น)
+  win.webContents.once('did-finish-load', () => { if (upd.start) upd.start(); });
   return win;
 }
 
