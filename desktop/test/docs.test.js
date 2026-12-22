@@ -9,14 +9,14 @@ const { Client } = require('../src/main/client');
 const box = { encrypt: (s) => 'e:' + Buffer.from(s).toString('base64'), decrypt: (s) => Buffer.from(s.slice(2), 'base64').toString() };
 
 const { assets } = require('./fixtures/doc-assets');
-async function setup(withAssets) {
+async function setup(withAssets, pdfOverride) {
   const m = createMock(); m.st.users.officer1.must_change = false;
   if (withAssets !== false) m.st.docAssets = await assets();
   const url = await m.listen();
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'procure-docs-'));
   const pdfCalls = [];
   const fakePdf = { convert: async (jobs) => { pdfCalls.push(jobs); jobs.forEach((j) => fs.writeFileSync(j.dst, 'PDF')); return { ok: true, results: jobs.map((j) => ({ src: j.src, ok: true })) }; } };
-  const c = new Client({ dataDir: fs.mkdtempSync(path.join(os.tmpdir(), 'procure-d-')), secretBox: box, allowLocal: true, docRoot: root, pdf: fakePdf });
+  const c = new Client({ dataDir: fs.mkdtempSync(path.join(os.tmpdir(), 'procure-d-')), secretBox: box, allowLocal: true, docRoot: root, pdf: pdfOverride || fakePdf });
   await c.saveSettings({ gatewayUrl: url }); await c.login('officer1', 'Temp12345');
   return { m, c, root, pdfCalls, call: (n, ...a) => c.procCall(n, a) };
 }
@@ -99,4 +99,15 @@ test('ส่งแม่แบบซ้ำเฉพาะที่เปลี�
     const p = await s2.call('apiProcSave', tor());
     await assert.rejects(s2.call('apiProcGenerate', p.proc_id, 1), /ยังไม่มีคำสั่งดึงแม่แบบ/);
   } finally { s2.c.shutdown(); await s2.m.close(); }
+});
+
+test('PDF ไม่สำเร็จ: ได้ Word ข้อความบนจอสั้น รายละเอียดอยู่ในไฟล์บันทึก', async () => {
+  const badPdf = { convert: async () => ({ ok: false, results: [], error: 'Word ทำ PDF ไม่สำเร็จ', detail: 'RAW-POWERSHELL-DETAIL' }) };
+  const { m, c, call } = await setup(true, badPdf);
+  try {
+    const p = await call('apiProcSave', tor());
+    const r = await call('apiProcGenerate', p.proc_id, 1);
+    assert.ok(/^ได้ไฟล์ Word แล้ว แต่ทำ PDF ได้ 0 จาก 3 ไฟล์/.test(r.note)); assert.ok(!r.note.includes('RAW'));
+    assert.ok(fs.readFileSync(c.docs.logFile(), 'utf8').includes('RAW-POWERSHELL-DETAIL'));
+  } finally { c.shutdown(); await m.close(); }
 });

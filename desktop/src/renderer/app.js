@@ -75,6 +75,7 @@ async function showDocInfo(msg) {
   } catch (e) { $('d-msg').textContent = e.message; }
 }
 $('d-choose').onclick = () => run('docChooseRoot').then(() => showDocInfo()).catch((e) => showErr(e.message));
+$('d-log').onclick = () => run('docOpenLog').then((r) => { if (r === 'none') showDocInfo('ยังไม่มีไฟล์บันทึก (ยังไม่เคยมีข้อผิดพลาด)'); }).catch((e) => showErr(e.message));
 $('d-open').onclick = () => run('docOpenRoot').catch((e) => showErr(e.message));
 $('d-pdf').onchange = () => run('docSetPdf', $('d-pdf').checked).then(() => showDocInfo()).catch((e) => showErr(e.message));
 $('d-refresh').onclick = () => busy('กำลังดึงแม่แบบเอกสาร…', async () => { const n = await run('docRefresh'); showDocInfo('ดึงแม่แบบแล้ว ' + n + ' แบบ'); });

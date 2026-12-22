@@ -11,44 +11,55 @@ const { execFile } = require('child_process');
 
 const PS = `
 $ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}
 $list = Get-Content -Raw -Encoding UTF8 -LiteralPath $env:PROCURE_PDF_LIST | ConvertFrom-Json
 $out = @()
-try { $w = New-Object -ComObject Word.Application } catch { Write-Output '{"error":"NO_WORD"}'; exit 0 }
+try { $w = New-Object -ComObject Word.Application } catch { Write-Output ('{"error":"NO_WORD","detail":' + (ConvertTo-Json -Compress $_.Exception.Message) + '}'); exit 0 }
 try {
   $w.Visible = $false
   $w.DisplayAlerts = 0
   foreach ($f in $list) {
+    $d = $null
     try {
-      $d = $w.Documents.Open($f.src, $false, $true, $false)
-      $d.ExportAsFixedFormat($f.dst, 17)
-      $d.Close(0)
-      $out += @{ src = $f.src; ok = $true }
-    } catch { $out += @{ src = $f.src; ok = $false; error = $_.Exception.Message } }
+      # Word COM: พารามิเตอร์ของ Open/Close/Quit เป็นแบบอ้างอิง (byref) — เรียกแบบไม่ส่งค่าเสริม ใช้ได้ทุกรุ่น
+      try { $d = $w.Documents.Open($f.src) } catch { $src = [string]$f.src; $d = $w.Documents.Open([ref]$src) }
+      $d.ExportAsFixedFormat([string]$f.dst, 17)
+      $out += @{ i = $f.i; ok = $true }
+    } catch { $out += @{ i = $f.i; ok = $false; error = $_.Exception.Message } }
+    finally { if ($d) { try { $d.Saved = $true; $d.Close() } catch {} } }
   }
-} finally { $w.Quit(0) | Out-Null; [System.Runtime.Interopservices.Marshal]::ReleaseComObject($w) | Out-Null }
-ConvertTo-Json -Compress -InputObject @{ results = $out }
+} finally {
+  try { $w.Quit() } catch {}
+  try { [void][System.Runtime.InteropServices.Marshal]::ReleaseComObject($w) } catch {}
+}
+Write-Output (ConvertTo-Json -Compress -Depth 4 -InputObject @{ results = @($out) })
 `;
 
 /** jobs: [{src, dst}] → {ok, noWord, results:[{src, ok, error}]} */
 function convert(jobs, opt) {
   opt = opt || {};
-  if (process.platform !== 'win32') return Promise.resolve({ ok: false, noWord: true, results: [], error: 'ทำ PDF ได้เฉพาะบน Windows ที่มี Word' });
+  if ((opt.platform || process.platform) !== 'win32') return Promise.resolve({ ok: false, noWord: true, results: [], error: 'ทำ PDF ได้เฉพาะบน Windows ที่มี Word' });
   if (!jobs.length) return Promise.resolve({ ok: true, results: [] });
   const listFile = path.join(os.tmpdir(), 'procure-pdf-' + process.pid + '-' + Date.now() + '.json');
-  fs.writeFileSync(listFile, '\ufeff' + JSON.stringify(jobs), 'utf8');
+  fs.writeFileSync(listFile, '\ufeff' + JSON.stringify(jobs.map((j, i) => ({ i, src: j.src, dst: j.dst }))), 'utf8');
   const encoded = Buffer.from(PS, 'utf16le').toString('base64');
   return new Promise((resolve) => {
-    execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encoded],
+    (opt.execFile || execFile)('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encoded],
       { env: Object.assign({}, process.env, { PROCURE_PDF_LIST: listFile }), timeout: opt.timeout || 30000 + jobs.length * 20000, windowsHide: true, maxBuffer: 4 * 1024 * 1024 },
-      (err, stdout) => {
+      (err, stdout, stderr) => {
         try { fs.unlinkSync(listFile); } catch (e) { /* ไม่เป็นไร */ }
-        const txt = String(stdout || '').trim().split(/\r?\n/).pop() || '';
-        let r = null; try { r = JSON.parse(txt); } catch (e) { /* อ่านผลไม่ได้ */ }
-        if (r && r.error === 'NO_WORD') return resolve({ ok: false, noWord: true, results: [], error: 'ไม่พบ Microsoft Word ในเครื่องนี้' });
-        if (!r) return resolve({ ok: false, results: [], error: err ? (err.killed ? 'Word ใช้เวลานานเกินไป' : err.message) : 'อ่านผลการทำ PDF ไม่ได้' });
+        const lines = String(stdout || '').trim().split(/\r?\n/);
+        let r = null;
+        for (let i = lines.length - 1; i >= 0 && !r; i--) { try { const x = JSON.parse(lines[i]); if (x && typeof x === 'object') r = x; } catch (e) { /* ไม่ใช่ JSON */ } }
+        const detail = ['stdout: ' + String(stdout || '').slice(-4000), 'stderr: ' + String(stderr || '').slice(-4000), err ? 'exit: ' + (err.killed ? 'timeout' : err.code) : ''].join('\n');
+        if (r && r.error === 'NO_WORD') return resolve({ ok: false, noWord: true, results: [], error: 'ไม่พบ Microsoft Word ในเครื่องนี้', detail: (r.detail || '') + '\n' + detail });
+        if (!r) return resolve({ ok: false, results: [], error: err && err.killed ? 'Word ใช้เวลานานเกินไป' : 'Word ทำ PDF ไม่สำเร็จ', detail });
         let results = r.results || [];
         if (!Array.isArray(results)) results = [results];
-        resolve({ ok: results.every(x => x.ok), results });
+        results = results.map((x) => Object.assign({}, x, { src: (jobs[Number(x.i)] || {}).src }));
+        const bad = results.filter((x) => !x.ok);
+        resolve({ ok: !bad.length, results, error: bad.length ? 'Word ทำ PDF ไม่สำเร็จ' : '', detail: bad.length ? bad.map((x) => x.src + ': ' + x.error).join('\n') + '\n' + detail : '' });
       });
   });
 }

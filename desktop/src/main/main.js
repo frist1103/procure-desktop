@@ -94,6 +94,11 @@ function boot(opt) {
     return client.docs.root();
   });
   handle('docOpenRoot', () => { const d = client.docs.root(); fs.mkdirSync(d, { recursive: true }); return shell.openPath(d); });
+  handle('docOpenLog', () => {
+    const f = client.docs.logFile();
+    if (!fs.existsSync(f)) return 'none';
+    return shell.openPath(f);
+  });
   handle('docSetPdf', (v) => client.saveSettings({ pdf: !!v }));
   handle('docRefresh', () => client.docs.refreshAssets().then((a) => a.templates.filter((t) => t.b64).length));
   handle('appInfo', () => ({ version: require('../../package.json').version, dataDir: client.dataDir }));

@@ -86,6 +86,17 @@ class Docs {
     return out;
   }
 
+  logFile() { return path.join(this.c.dataDir || '', 'logs', 'documents.log'); }
+  /** บันทึกรายละเอียดข้อผิดพลาด (เก็บไม่เกิน ~200 KB) — บนจอแสดงแค่ข้อความสั้น */
+  log(text) {
+    try {
+      const f = this.logFile();
+      fs.mkdirSync(path.dirname(f), { recursive: true });
+      if (fs.existsSync(f) && fs.statSync(f).size > 200 * 1024) fs.renameSync(f, f + '.old');
+      fs.appendFileSync(f, '[' + this.c.nowStamp() + '] ' + text + '\n\n');
+    } catch (e) { /* บันทึกไม่ได้ ไม่เป็นไร */ }
+  }
+
   localDocs(procId) { return ((this.store && this.store.get('docs_local', {})) || {})[procId] || null; }
 
   /** ออกเอกสาร: which = เลขขั้น 1–5 หรือ 'all' (ทุกแบบที่ข้อมูลครบ + ชุดรวม) */
@@ -134,8 +145,9 @@ class Docs {
       const okSet = new Set((p.results || []).filter((x) => x.ok).map((x) => x.src));
       r.files.forEach((f) => { if (okSet.has(f.path)) f.pdf = f.path.replace(/\.docx$/i, '.pdf'); });
       if (r.combined && okSet.has(r.combined.path)) r.combined.pdf = r.combined.path.replace(/\.docx$/i, '.pdf');
+      if (!p.ok && p.detail) this.log('PDF ' + (data.proc.proc_no || data.proc.proc_id) + ' — ' + (p.error || '') + '\n' + p.detail);
       if (p.noWord) note = 'ไม่พบ Microsoft Word ในเครื่องนี้ จึงยังไม่ได้ทำ PDF — เปิดไฟล์ Word แล้วบันทึกเป็น PDF เองได้';
-      else if (!p.ok) note = 'ทำ PDF ได้ ' + okSet.size + ' จาก ' + jobs.length + ' ไฟล์' + (p.error ? ' (' + p.error + ')' : '');
+      else if (!p.ok) note = 'ได้ไฟล์ Word แล้ว แต่ทำ PDF ได้ ' + okSet.size + ' จาก ' + jobs.length + ' ไฟล์ — เปิดไฟล์ Word แล้วบันทึกเป็น PDF เองได้ (รายละเอียดอยู่ในไฟล์บันทึก ที่หน้าตั้งค่า)';
       else note = 'ได้ไฟล์ Word และ PDF แล้ว เก็บไว้ในเครื่องนี้';
     } else note = 'ไฟล์เป็น Word (.docx) เก็บไว้ในเครื่องนี้';
 
