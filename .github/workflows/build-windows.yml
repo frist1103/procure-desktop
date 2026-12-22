@@ -34,7 +34,8 @@ jobs:
       - name: check packaged dependencies
         shell: bash
         run: |
-          npx --yes @electron/asar list dist/win-unpacked/resources/app.asar > files.txt
+          npx --yes @electron/asar list dist/win-unpacked/resources/app.asar | tr '\\' '/' > files.txt
+          grep -m3 -E 'electron-updater/package.json|sql-wasm.wasm|updater.js' files.txt
           grep -q 'node_modules/electron-updater/' files.txt
           grep -q 'node_modules/sql.js/dist/sql-wasm.wasm' files.txt
           grep -q 'src/main/updater.js' files.txt
