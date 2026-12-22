@@ -16,6 +16,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 app.whenReady().then(async () => {
   const m = createMock(); const url = await m.listen();
   m.st.docAssets = await require('./fixtures/doc-assets').assets();
+  // กิจกรรมสมมุติจากแผนงาน (0.9.0)
+  m.st.projects = [{ project_id: 'TEST-A1', project_name: 'โครงการสมมุติหนึ่ง', activity_name: 'กิจกรรมสมมุติซื้อของ', fiscal_year: 2570, budget_amount: 50000, admin_group: 'วิชาการ', responsible_unit: 'งานทดสอบ', budget_source: 'เงินอุดหนุน', buy_month: '01/2570', rationale: 'เหตุผลสมมุติ', objectives: 'วัตถุประสงค์สมมุติ', owner_person_id: 'P1' }];
   Object.assign(m.st.procs.PR00001.proc, { reason: 'ใช้ในงานสอน', project_name: 'โครงการทดสอบ', admin_group: 'วิชาการ', budget_amount: 5000, tor_order_no: '12', budget_source: 'เงินบำรุง',
     delivery_days: 15, tor_memo_date: '2026-12-20', price_validity_days: 15, warranty_years: 1, repair_days: 7, budget_year: '2570', price_source: 'สืบราคาจากท้องตลาด', responsible_unit: 'งานพัสดุ' });
   m.st.procs.PR00001.specs = [{ proc_id: 'PR00001', section: 'background', seq: 1, text: 'ความเป็นมา' }, { proc_id: 'PR00001', section: 'objective', seq: 1, text: 'เพื่อใช้' }, { proc_id: 'PR00001', section: 'spec', seq: 1, text: 'สเปก' }];
@@ -184,6 +186,35 @@ app.whenReady().then(async () => {
     await click('.p-card[data-id="PR00001"]'); await until("document.querySelector('.p-card.on').dataset.id==='PR00001' && !document.getElementById('ed-h').textContent.includes('PR00002')", 'กลับมา');
     await click('#ed-steps [data-step="3"]'); await wait(200);
     ok((await roles()).length === 1, 'เปิดใหม่ยังเป็นคนเดียว');
+    // 0.9.0 กิจกรรมจากแผนงาน: เมนูโครงการ, งานเดิมที่ไม่ผูกกิจกรรม/พิมพ์ชื่อโครงการเอง, เลือกกิจกรรมแล้วเติมข้อมูล+งบคงเหลือ
+    await click('#main-nav [data-view="plan"]');
+    await until("!document.getElementById('page-plan').hidden && !!document.getElementById('page-plan').textContent.trim() && !document.querySelector('#page-plan .loading')", 'หน้าโครงการ');
+    ok(await js("document.getElementById('page-proc').hidden && !document.querySelector('#page-plan .banner.bad')"), 'เมนู "โครงการ" เปิดหน้านำเข้ากิจกรรมได้');
+    await shot('plan-page');
+    await click('#main-nav [data-view="proc"]');
+    await until("!document.getElementById('page-proc').hidden && document.getElementById('page-plan').hidden", 'กลับหน้างานจัดซื้อ');
+    ok(true, 'กลับมาหน้างานจัดซื้อได้ งานเดิมยังเปิดอยู่');
+    await click('.p-card[data-id="PR00002"]'); await until("document.getElementById('ed-h').textContent.includes('PR00002')", 'เปิดงาน PR00002');
+    await click('#ed-steps [data-step="1"]'); await wait(300);
+    ok(await js("!!document.getElementById('f-plan') && !!document.getElementById('f-project_name')"), 'งานเดิมที่ไม่มีรหัสโครงการ: มีช่องค้นหากิจกรรม และยังพิมพ์ชื่อโครงการเองได้');
+    await js(`(function(){var e=document.getElementById('f-project_name'); e.value='โครงการพิมพ์เอง'; e.dispatchEvent(new Event('input',{bubbles:true})); e.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+    await click('#act-save');
+    for (let i = 0; i < 50 && m.st.procs.PR00002.proc.project_name !== 'โครงการพิมพ์เอง'; i++) await wait(100);
+    ok(m.st.procs.PR00002.proc.project_name === 'โครงการพิมพ์เอง' && !m.st.procs.PR00002.proc.project_id, 'บันทึกงานที่พิมพ์ชื่อโครงการเอง (ไม่ผูกกิจกรรม) ถึงเซิร์ฟเวอร์');
+    await js(`(function(){var e=document.getElementById('f-plan'); e.focus(); e.value='สมมุติ'; e.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+    await until("!!document.querySelector('.combo-list [data-i]')", 'รายการกิจกรรม');
+    ok(await js("document.querySelector('.combo-list').textContent.includes('คงเหลือ 50,000')"), 'รายการกิจกรรมบอกงบคงเหลือ');
+    await js("document.querySelector('.combo-list [data-i]').dispatchEvent(new MouseEvent('mousedown',{bubbles:true}))");
+    await until("!!document.querySelector('.modal') && document.querySelector('.modal').textContent.includes('มีข้อมูลที่กรอกไว้แล้ว')", 'ถามก่อนทับชื่อโครงการที่พิมพ์เอง');
+    ok(true, 'เลือกกิจกรรมแล้ว ถามก่อนทับชื่อโครงการที่พิมพ์ไว้');
+    await js("[...document.querySelectorAll('.modal .btn')].find((b) => b.textContent.includes('ใช้ข้อมูลของกิจกรรม')).click()");
+    await until("!!document.getElementById('plan-card') && document.getElementById('f-project_name').value.includes('สมมุติหนึ่ง')", 'เติมข้อมูลจากกิจกรรม');
+    ok(await js("document.getElementById('f-responsible_unit').value==='งานทดสอบ'"), 'เลือกกิจกรรมแล้วเติมโครงการและหน่วยงานให้');
+    ok(await js("!!document.querySelector('[data-plan-budget]') && document.querySelector('[data-plan-budget]').textContent.includes('คงเหลือ')"), 'การ์ดกิจกรรมแสดงงบคงเหลือ');
+    await shot('plan-picked');
+    await click('#act-save');
+    for (let i = 0; i < 50 && m.st.procs.PR00002.proc.project_id !== 'TEST-A1'; i++) await wait(100);
+    ok(m.st.procs.PR00002.proc.project_id === 'TEST-A1' && m.st.procs.PR00002.proc.activity_name === 'กิจกรรมสมมุติซื้อของ', 'บันทึกงานที่ผูกกิจกรรมถึงเซิร์ฟเวอร์');
     // อัปเดต: ดาวน์โหลดเบื้องหลัง → เด้งถาม → ไว้ทีหลัง = แถบ "ติดตั้งตอนปิดโปรแกรม"
     win.webContents.send('update', { status: 'downloading', version: '9.9.9', percent: 40, current: '0.6.2' });
     await until("document.getElementById('upd-msg').textContent.includes('เบื้องหลัง')", 'แถบดาวน์โหลดเบื้องหลัง');

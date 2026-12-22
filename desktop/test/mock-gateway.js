@@ -21,7 +21,7 @@ function createMock() {
   const ref = () => ({ level: 'staff', builtAt: '2026-12-22 09:00:00', config: { school_name: 'โรงเรียนทดสอบ', fiscal_year_current: '2570' },
     vendors: compact([{ vendor_id: 'V1', vendor_name: 'ร้านทดสอบ', branch: '' }], ['vendor_id', 'vendor_name', 'branch', 'province']),
     departments: compact([{ dept_id: 'D1', dept_name: 'วิชาการ', dept_type: 'กลุ่มงาน' }], ['dept_id', 'dept_name', 'dept_type']),
-    forms: compact([{ form_key: 'F04', form_name: 'รายงานขอซื้อ' }], ['form_key', 'form_name']), projects: compact([], ['project_id', 'project_name']),
+    forms: compact([{ form_key: 'F04', form_name: 'รายงานขอซื้อ' }], ['form_key', 'form_name']), projects: compact(st.projects || [], ['project_id', 'project_name', 'activity_name', 'fiscal_year', 'budget_amount', 'admin_group', 'responsible_unit', 'budget_source', 'buy_month', 'rationale', 'objectives', 'owner_person_id']),
     signers: compact([], ['sign_key', 'sign_label', 'person_id']), categories: compact([], ['cat_code', 'cat_name', 'type']), items: compact([], ['item_code', 'cat_code', 'item_name', 'unit']),
     personnel: compact([{ person_id: 'P1', full_name: 'ครูทดสอบ หนึ่ง' }], ['person_id', 'full_name', 'staff_type', 'position', 'position_title', 'dept', 'status']) });
   const meta = require('./fixtures/meta.json'); // กฎจริงของเซิร์ฟเวอร์ 0.4.2 (สร้างจาก Procure.gs)
@@ -83,6 +83,8 @@ function createMock() {
         d.proc.rev += 1;
         return { ok: true, data: { proc: d.proc, confirmed: true, missing: [] } };
       }
+      case 'plan': // กิจกรรมจากแผนงาน: ตัวตรวจจริงอยู่ที่เซิร์ฟเวอร์ (ชุดทดสอบใน planning-import/tests)
+        return req.op === 'overview' ? { ok: true, data: { rows: [], logs: [], waiting: 0, sheetUrl: '', canImport: true, canSet: false, reader: '' } } : { ok: false, error: { code: 'FAILED', message: 'ประตูจำลองไม่มีข้อมูลแผนงาน' } };
       case 'upload': {
         st.uploads = (st.uploads || []).concat([{ proc_id: req.proc_id, form_key: req.form_key, file_name: req.file_name, size: Buffer.from(req.b64 || '', 'base64').length }]);
         return { ok: true, data: { file_id: 'F' + st.uploads.length, folder_id: 'FOLDER1', name: req.file_name } };

@@ -52,8 +52,22 @@ class ProcApi {
       apiProcAddDepartment: () => { throw new GatewayError('NOT_YET', 'เพิ่มหน่วยงานใหม่ทำในเว็บไปก่อน แล้วกด "ดึงข้อมูล" ในโปรแกรม'); },
       apiProcSaveVendor: () => { throw new GatewayError('NOT_YET', 'เพิ่ม/แก้ผู้ขายทำในเว็บไปก่อน แล้วกด "ดึงข้อมูล" ในโปรแกรม'); }
     }[name];
+    const plan = { apiPlanOverview: 'overview', apiPlanFile: 'file', apiPlanSheet: 'sheet', apiPlanInbox: 'inbox', apiPlanApply: 'apply', apiPlanReject: 'reject', apiPlanSetSheet: 'set_sheet' }[name];
+    if (plan) return this.plan(plan, args || []);
     if (!fn) throw new GatewayError('NOT_YET', 'โปรแกรมยังไม่รองรับคำสั่ง ' + name);
     return fn.apply(this, args || []);
+  }
+
+  /** กิจกรรมจากแผนงาน: ตรวจและบันทึกที่เซิร์ฟเวอร์ (ต้องออนไลน์) แล้วดึงรายชื่อกิจกรรมใหม่ลงเครื่อง */
+  async plan(op, args) {
+    let r;
+    try { r = await this.c._guard(() => this.gw.call('plan', { op, args })); } catch (e) {
+      if (e.offline) throw new GatewayError(e.code, 'หน้านี้ต้องต่ออินเทอร์เน็ต ส่วนการเลือกกิจกรรมในงานจัดซื้อใช้ข้อมูลในเครื่องได้ตามปกติ');
+      if (e.code === 'UNKNOWN_ACTION') throw new GatewayError(e.code, 'เซิร์ฟเวอร์รุ่นนี้ยังไม่รับข้อมูลจากแผนงาน — แจ้งผู้ดูแลระบบ');
+      throw e;
+    }
+    if (op === 'apply') { try { await this.c.sync(); } catch (e) { /* บันทึกแล้ว รอบดึงข้อมูลถัดไปจะได้เอง */ } }
+    return r.data;
   }
 
   // ---------- อ่าน (จากเครื่อง) ----------
@@ -64,7 +78,8 @@ class ProcApi {
     const rows = this.store.allProcs().map((d) => d.proc).filter((p) => !fy || String(p.fiscal_year) === String(fy) || !p.proc_no).map((p) => ({
       proc_id: p.proc_id, fiscal_year: p.fiscal_year, proc_no: p.proc_no, status: p.status,
       subject: (pend.has(p.proc_id) ? '⏳ ' : '') + (p.subject || ''), vendor: vend[p.vendor_id] || '', total_amount: p.total_amount,
-      request_date: p.request_date, tor_memo_date: p.tor_memo_date, updated_at: p.updated_at, updated_by: p.updated_by, folder_id: p.folder_id
+      request_date: p.request_date, tor_memo_date: p.tor_memo_date, updated_at: p.updated_at, updated_by: p.updated_by, folder_id: p.folder_id,
+      project_id: p.project_id, activity_name: p.activity_name, budget_amount: p.budget_amount // ใช้คิดงบคงเหลือของกิจกรรม
     })).sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at)));
     return { canCreate: this.canWrite(), rows, meta: opt.meta ? this.store.get('meta', null) : undefined };
   }

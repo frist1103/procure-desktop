@@ -36,6 +36,16 @@ async function loadRefForProc() {
   A.S.appVersion = (r.meta && r.meta.version) || '';
   A.S.user = S.user ? { roles: S.user.roles || [], name: S.user.display_name || S.user.username } : null;
 }
+/** สลับหน้า งานจัดซื้อ / โครงการ (งานที่กำลังแก้ค้างอยู่ไม่หาย) */
+let view = 'proc';
+function setView(v) {
+  view = v;
+  $('page-proc').hidden = v !== 'proc'; $('page-plan').hidden = v !== 'plan';
+  document.querySelectorAll('#main-nav button').forEach((b) => { if (b.dataset.view === v) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
+  if (v === 'plan') window.PlanUI.show();
+}
+$('main-nav').onclick = (e) => { const b = e.target.closest('[data-view]'); if (b && b.dataset.view !== view) setView(b.dataset.view); };
+A.refresh = () => loadRefForProc().catch(() => {}); // หลังนำเข้ากิจกรรม โปรแกรมดึงข้อมูลให้แล้ว เหลือโหลดเข้าหน้าจอ
 async function showProc(force) {
   const sig = JSON.stringify([S.lastSync, S.user && S.user.username]);
   if (!procShown || force || sig !== refSig) { await loadRefForProc(); refSig = sig; }
@@ -54,6 +64,7 @@ function render(s) {
   $('pending').textContent = s.pending ? 'ยังไม่ส่ง ' + s.pending + ' รายการ' : ''; $('pending').classList.toggle('hidden', !s.pending);
   const inMain = s.screen === 'main';
   document.body.classList.toggle('in-main', inMain && !settingsOpen);
+  $('main-nav').classList.toggle('hidden', !inMain || settingsOpen || !(s.user && (s.user.roles || []).some((r) => ['admin', 'officer', 'head', 'finance'].includes(r))));
   $('lastsync').textContent = inMain ? (s.syncing ? 'กำลังดึงข้อมูล…' : timeAgo(s.lastSync)) : '';
   $('btn-sync').classList.toggle('hidden', !inMain); $('btn-sync').disabled = !!s.syncing;
   $('btn-logout').classList.toggle('hidden', !s.user);
@@ -68,7 +79,7 @@ function render(s) {
     lastSyncSeen = s.lastSync;
     showProc().catch((e) => showErr('เปิดหน้างานจัดซื้อไม่ได้: ' + e.message));
   }
-  if (!inMain) { procShown = false; A.resetCache(); }
+  if (!inMain) { if (view !== 'proc') setView('proc'); procShown = false; A.resetCache(); }
 }
 
 function openSettings() {

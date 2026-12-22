@@ -10,7 +10,8 @@
 <body>
 <div id="busybar" class="busybar" hidden aria-hidden="true"></div>
 <header class="shell-top">
-  <div class="brand">📦 ระบบจัดซื้อพัสดุ <span id="ver" class="muted small"></span> <span id="envbar" class="envbar hidden" title="ข้อมูลในนี้เป็นข้อมูลทดสอบ">สนามทดสอบ</span></div>
+  <div class="brand"><span class="bt">📦 ระบบจัดซื้อพัสดุ</span> <span id="ver" class="muted small"></span> <span id="envbar" class="envbar hidden" title="ข้อมูลในนี้เป็นข้อมูลทดสอบ">สนามทดสอบ</span></div>
+  <nav id="main-nav" class="mnav hidden"><button data-view="proc" aria-current="page">งานจัดซื้อ</button><button data-view="plan">โครงการ</button></nav>
   <div class="right">
     <span id="net" class="pill">—</span>
     <span id="pending" class="pill warn hidden"></span>
@@ -73,7 +74,7 @@
   </section>
 
   <!-- หน้างานจัดซื้อ: ชุดเดียวกับเว็บ (web/proc-ui.js) -->
-  <main id="v-main" class="hidden"><section id="page-proc" class="page"></section></main>
+  <main id="v-main" class="hidden"><section id="page-proc" class="page"></section><section id="page-plan" class="page" hidden></section></main>
 </div>
 
 <div id="upd-modal" class="upd-modal hidden" role="dialog" aria-modal="true">
@@ -95,6 +96,7 @@
   </div>
 </div>
 <script src="app-shim.js"></script>
+<script src="web/plan-ui.js"></script>
 <script src="web/proc-ui.js"></script>
 <script src="app.js"></script>
 </body>

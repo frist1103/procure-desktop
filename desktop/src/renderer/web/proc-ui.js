@@ -230,7 +230,8 @@
     var P = J.data.proc, v = J.data.vendor;
     var row = { proc_id: P.proc_id, fiscal_year: P.fiscal_year, proc_no: P.proc_no, status: P.status, subject: P.subject,
       vendor: v ? v.vendor_name + (v.branch ? ' สาขา ' + v.branch : '') : '', total_amount: P.total_amount, request_date: P.request_date,
-      tor_memo_date: P.tor_memo_date, updated_at: P.updated_at, updated_by: P.updated_by, folder_id: P.folder_id };
+      tor_memo_date: P.tor_memo_date, updated_at: P.updated_at, updated_by: P.updated_by, folder_id: P.folder_id,
+      project_id: P.project_id, activity_name: P.activity_name, budget_amount: P.budget_amount };
     LIST.rows = LIST.rows.filter(function (r) { return r.proc_id !== row.proc_id; });
     LIST.rows.unshift(row);
     cacheList();
@@ -352,7 +353,7 @@
   function blankJob() {
     var c = cfg(), today = iso(new Date());
     var p = {
-      proc_id: '', status: 'draft', subject: '', subject_short: '', reason: '', project_name: '', admin_group: '', responsible_unit: '', dept: '',
+      proc_id: '', project_id: '', activity_name: '', status: 'draft', subject: '', subject_short: '', reason: '', project_name: '', admin_group: '', responsible_unit: '', dept: '',
       budget_type: 'เงินนอกงบประมาณ', budget_source: '', budget_year: String(c.fiscal_year_current || fyOf(today)), budget_amount: '', ref_price: '',
       price_source: PRICE_SOURCES[0], vat_mode: 'include', vendor_id: '',
       delivery_days: c.default_delivery_days || '15', price_validity_days: c.default_price_validity_days || '15',
@@ -399,7 +400,7 @@
     ['TOR', 'INSPECT'].forEach(function (k) { D.committees[k].forEach(function (pid, i) { if (pid) cm.push({ kind: k, seq: i + 1, person_id: pid, role_label: cmteRole(k, i, D.committees[k].length) }); }); });
     var total = itemsTotal();
     var quotes = D.proc.vendor_id ? [{ seq: 1, vendor_id: D.proc.vendor_id, offered_price: D.quote.offered_price || total, agreed_price: D.quote.agreed_price || total }] : [];
-    return { proc: D.proc, items: D.items.filter(function (i) { return nz(i.description); }), specs: specs, committees: cm, quotes: quotes, cmte_flex: 1,
+    return { proc: D.proc, items: D.items.filter(function (i) { return nz(i.description); }), specs: specs, committees: cm, quotes: quotes, cmte_flex: 1, plan_link: 1,
       baseRev: E.base, changed: Object.keys(E.changed) };
   }
   function itemsTotal() { return r2(E.data.items.reduce(function (s, i) { return s + num(i.qty) * num(i.unit_price); }, 0)); }
@@ -730,8 +731,56 @@
     });
   }
 
+  // ---------- กิจกรรมจากแผนงาน: เลือกแล้วเติมข้อมูลให้ แก้ต่อได้ งานเก็บสำเนาของตัวเอง ----------
+  var PL = window.PlanUI;
+  function planBudget() {
+    var P = E.data.proc;
+    return PL && nz(P.project_id) ? PL.budget(P.project_id, LIST && LIST.rows, P.proc_id, P.status === 'void' ? 0 : itemsTotal() || num(P.budget_amount)) : null;
+  }
+  function planSec() {
+    if (!PL) return '';
+    var P = E.data.proc, id = P.project_id, p = PL.find(id), inner;
+    if (nz(id)) {
+      inner = '<div class="pl-card" id="plan-card"><div class="t">' + esc(P.activity_name || (p && p.activity_name) || id) + '</div><div class="muted small">' +
+        esc(['รหัส ' + id].concat(p ? [PL.docName(p.project_name).replace(/^/, 'โครงการ'), 'ปีงบ ' + p.fiscal_year, p.buy_month ? 'แผนซื้อ ' + PL.mon(p.buy_month) : '', p.event_month ? 'จัดกิจกรรม ' + PL.mon(p.event_month) : ''] : []).filter(String).join(' · ')) + '</div>' +
+        (p ? '<div class="b" data-plan-budget></div>' : '<div class="small">กิจกรรมนี้ไม่อยู่ในรายการที่อนุมัติแล้ว แผนงานอาจยกเลิกหรือเปลี่ยนสถานะ งานนี้ยังใช้ข้อมูลเดิมที่บันทึกไว้</div>') +
+        (E.canEdit ? '<div class="a"><button type="button" class="btn small" data-act="planchange">เปลี่ยนกิจกรรม</button><button type="button" class="btn small" data-act="planoff">ไม่ผูกกับกิจกรรม</button></div>' : '') + '</div>';
+    } else if (!E.canEdit) return '';
+    else if (!PL.choices().length) inner = '<p class="muted small" style="margin:0">ยังไม่มีกิจกรรมที่อนุมัติแล้ว นำเข้าได้ที่เมนู "โครงการ" หรือพิมพ์ชื่อโครงการเองด้านล่าง</p>';
+    else inner = '<div class="fld wide"><label for="f-plan">ค้นหากิจกรรม</label><input class="p-in" id="f-plan" placeholder="พิมพ์ชื่อกิจกรรม รหัส หรือชื่อโครงการ"></div>';
+    return sec('📌 กิจกรรมของแผนงาน', nz(id) ? '' : 'เลือกแล้วระบบเติมโครงการ หน่วยงาน แหล่งงบ และร่างข้อความ TOR ให้ แก้ต่อได้ทุกช่อง', inner, 'sec-plan');
+  }
+  function planPick(p) {
+    var P = E.data.proc, S = E.data.specs, was = PL.find(P.project_id);
+    var vals = function (x) { return { project_name: PL.docName(x.project_name), admin_group: x.admin_group, responsible_unit: x.responsible_unit, budget_source: x.budget_source, budget_year: String(x.fiscal_year || '') }; };
+    var v = vals(p), old = was ? vals(was) : {}, NAMES = { project_name: 'ชื่อโครงการ', admin_group: 'กลุ่มบริหาร', responsible_unit: 'หน่วยงานรับผิดชอบ', budget_source: 'แหล่งงบประมาณ', budget_year: 'ปีงบประมาณของแหล่งเงิน' };
+    // ช่องที่ผู้ใช้กรอกเองไว้แล้วและไม่ตรงกัน → ถามก่อนทับ (ค่าที่มาจากกิจกรรมเดิม หรือปีงบที่ระบบตั้งให้ ทับได้เลย)
+    var clash = Object.keys(v).filter(function (k) { return nz(v[k]) && nz(P[k]) && String(P[k]) !== v[k] && String(P[k]) !== old[k] && !(k === 'budget_year' && E.isNew && !E.changed.budget_year); });
+    var fill = function (over) {
+      setP('project_id', p.project_id); setP('activity_name', p.activity_name);
+      Object.keys(v).forEach(function (k) { if (nz(v[k]) && (over || !nz(P[k]) || clash.indexOf(k) < 0)) setP(k, v[k]); });
+      var lines = function (t) { return String(t || '').split(/\n+/).map(function (x) { return x.replace(/^\s*(\d+[.)]|[-•])\s*/, '').trim(); }).filter(String); };
+      var draft = [], put = function (k, t, label) { if (!S[k].some(nz) && lines(t).length) { S[k] = lines(t); draft.push(label); markDirty('ข้อความ TOR'); } };
+      put('background', p.rationale, 'ความเป็นมา'); put('objective', p.objectives, 'วัตถุประสงค์');
+      if (!nz(P.reason) || (was && P.reason === 'ใช้ในกิจกรรม' + was.activity_name)) setP('reason', 'ใช้ในกิจกรรม' + p.activity_name);
+      if (!nz(P.requester_id) && nz(p.owner_person_id)) setP('requester_id', p.owner_person_id);
+      renderStep();
+      toast('เติมข้อมูลจากกิจกรรมแล้ว' + (draft.length ? ' · ' + draft.join('และ') + ' เป็นร่าง ตรวจแก้ให้ตรงกับของที่จะซื้อ' : ''));
+    };
+    if (!clash.length) { fill(true); return; }
+    modal({ title: 'มีข้อมูลที่กรอกไว้แล้ว', html: '<p>ช่องเหล่านี้ไม่ตรงกับกิจกรรมที่เลือก</p><ul>' + clash.map(function (k) { return '<li>' + esc(NAMES[k]) + ': ' + esc(P[k]) + ' → <b>' + esc(v[k]) + '</b></li>'; }).join('') + '</ul>',
+      buttons: [{ label: 'ยกเลิก', value: null }, { label: 'เก็บที่กรอกไว้', value: 'keep' }, { label: 'ใช้ข้อมูลของกิจกรรม', value: 'over', cls: 'primary' }] })
+      .then(function (x) { if (x) fill(x === 'over'); });
+  }
+  /** รายชื่อบุคลากร: ผู้รับผิดชอบกิจกรรมที่เลือกขึ้นก่อน */
+  function planPeople() {
+    var all = ref('personnel'), p = PL && PL.find(E.data.proc.project_id); if (!p) return all;
+    var ids = [p.owner_person_id].concat(String(p.co_owner_ids || '').split(',')).filter(nz);
+    return all.filter(function (x) { return ids.indexOf(x.person_id) >= 0; }).concat(all.filter(function (x) { return ids.indexOf(x.person_id) < 0; }));
+  }
+
   function step1() {
-    return sec('📝 ข้อมูลงาน', 'ชื่องานจะถูกใช้ในทุกเอกสาร พิมพ์ครั้งเดียวพอ',
+    return planSec() + sec('📝 ข้อมูลงาน', 'ชื่องานจะถูกใช้ในทุกเอกสาร พิมพ์ครั้งเดียวพอ',
       '<div class="fg">' + fText('subject', 'ชื่อพัสดุ/งานที่จะซื้อ', { wide: true, ph: 'เช่น อากาศยานซึ่งไม่มีนักบิน (โดรน)', help: 'ไม่ต้องพิมพ์คำว่า "ซื้อ" นำหน้า', after: leadWarn('subject') }) +
       fText('subject_short', 'ชื่อแบบสั้น (ใช้ในคำสั่งและ TOR)', { help: 'เว้นว่างได้ — ระบบจะใช้ชื่อเต็ม', ph: 'เช่น อากาศยานซึ่งไม่มีนักบิน', after: leadWarn('subject_short') }) +
       fText('project_name', 'ชื่อโครงการ', { ph: 'พิมพ์เพื่อค้นหาโครงการ', help: 'ไม่ต้องพิมพ์คำว่า "โครงการ" นำหน้า', after: leadWarn('project_name') }) +
@@ -783,7 +832,7 @@
         '<label><input type="checkbox" data-it="' + i + '" data-ik="is_asset"' + (it.is_asset === 'Y' ? ' checked' : '') + dis() + '> เป็นครุภัณฑ์</label></div></div>';
     }).join('') + '</div>' + (E.canEdit ? '<button class="btn small addbtn" data-act="additem" style="margin-top:10px">＋ เพิ่มรายการ</button>' : '') +
       '<div class="totals"><div>รวมเป็นเงินทั้งสิ้น <b id="tot">' + money(total) + '</b> บาท</div><div class="txt" id="tot-t">(' + esc(bahtText(total)) + ')</div>' +
-      '<div class="txt" id="tot-v"></div></div>';
+      '<div class="txt" id="tot-v"></div></div>' + (planBudget() ? '<div class="pl-card" style="margin-top:10px"><div class="small">' + esc(P.activity_name) + '</div><div class="b" data-plan-budget></div></div>' : '');
     var v = E.data.vendor;
     var vend = '<div class="fg"><div class="fld wide">' + lab('vendor_id', 'ผู้ขาย') + '<input class="p-in" id="f-vendor" placeholder="พิมพ์ชื่อร้าน/บริษัท แล้วเลือก" value="' +
       esc(v ? v.vendor_name + (v.branch ? ' สาขา ' + v.branch : '') : '') + '"' + dis() + '></div></div>' +
@@ -871,13 +920,17 @@
     if (!E.canEdit) return;
     // ช่องค้นหาโครงการ / หน่วยงาน / กลุ่มงาน
     var pj = $('f-project_name');
-    if (pj) combo(pj, { source: function () { return ref('projects'); }, text: function (p) { return p.project_name; }, sub: function (p) { return [p.dept, p.responsible_unit].filter(String).join(' · '); },
+    if (pj) combo(pj, { source: function () { var s = {}; return ref('projects').filter(function (p) { var k = p.project_name; if (s[k]) return false; s[k] = 1; return true; }); }, text: function (p) { return p.project_name; }, sub: function (p) { return p.responsible_unit || ''; },
       onPick: function (p) {
-        setP('project_name', p.project_name); pj.value = p.project_name;
+        var nm = PL ? PL.docName(p.project_name) : p.project_name; setP('project_name', nm); pj.value = nm;
         if (p.responsible_unit && !val('responsible_unit')) setP('responsible_unit', p.responsible_unit);
         if (p.budget_source && !val('budget_source')) setP('budget_source', p.budget_source);
         renderStep();
       }, empty: 'ไม่พบในทะเบียนโครงการ — พิมพ์ชื่อโครงการได้เลย' });
+    var pl = $('f-plan');
+    if (pl) combo(pl, { source: function () { return PL.choices(); }, text: function (p) { return p.activity_name; },
+      sub: function (p) { var b = PL.budget(p.project_id, LIST && LIST.rows, E.data.proc.proc_id, 0); return [p.project_id, 'ปีงบ ' + p.fiscal_year, PL.docName(p.project_name).replace(/^/, 'โครงการ'), 'คงเหลือ ' + PL.money(b.left)].join(' · '); },
+      extra: function (p) { return [p.admin_group, p.owner_name].join(' '); }, onPick: planPick, empty: 'ไม่พบกิจกรรมที่อนุมัติแล้ว — พิมพ์ชื่อโครงการเองในช่องด้านล่างได้' });
     ['admin_group', 'responsible_unit', 'dept'].forEach(function (k) {
       var el = $('f-' + k); if (!el) return;
       combo(el, {
@@ -888,7 +941,7 @@
     });
     // บุคคล
     Array.prototype.forEach.call(body.querySelectorAll('input.person'), function (el) {
-      combo(el, { source: function () { return ref('personnel'); }, text: function (p) { return p.full_name; }, sub: function (p) { return [p.position_title || p.staff_type, p.dept].filter(String).join(' · '); },
+      combo(el, { source: planPeople, text: function (p) { return p.full_name; }, sub: function (p) { return [p.position_title || p.staff_type, p.dept].filter(String).join(' · '); },
         onPick: function (p) {
           el.value = p.full_name;
           if (el.getAttribute('data-req')) { setP('requester_id', p.person_id); body.querySelector('[data-who="req"]').innerHTML = '✓ ' + esc(p.position_title || ''); }
@@ -999,6 +1052,11 @@
         .then(function (ok) { if (ok) { suggestDates(E.data.proc, true); markDirty('วันที่'); renderStep(); toast('เสนอวันที่ใหม่แล้ว'); } });
     }
     else if (act === 'sametor') { E.data.committees.INSPECT = E.data.committees.TOR.slice(); markDirty('กรรมการ'); renderStep(); }
+    else if (act === 'planoff') { setP('project_id', ''); setP('activity_name', ''); renderStep(); toast('เลิกผูกกับกิจกรรมแล้ว ข้อมูลที่เติมไว้ยังอยู่'); }
+    else if (act === 'planchange') {
+      var card = $('plan-card'); card.innerHTML = '<div class="fld wide"><label for="f-plan">เปลี่ยนเป็นกิจกรรม</label><input class="p-in" id="f-plan" placeholder="พิมพ์ชื่อกิจกรรม รหัส หรือชื่อโครงการ"></div>';
+      bindStep(); $('f-plan').focus();
+    }
     else if (act === 'adddept') addDeptForm(t.getAttribute('data-k'));
     else if (act === 'newvendor') vendorForm(null);
     else if (act === 'editvendor') vendorForm(E.data.vendor);
@@ -1014,6 +1072,8 @@
       $('tot').textContent = money(t); $('tot-t').textContent = '(' + bahtText(t) + ')';
       var bv = r2(t * 100 / 107); $('tot-v').textContent = t ? 'ก่อนภาษี ' + money(bv) + ' · ภาษีมูลค่าเพิ่ม 7% ' + money(r2(t - bv)) : '';
     }
+    var pb = planBudget();
+    if (pb) Array.prototype.forEach.call(body.querySelectorAll('[data-plan-budget]'), function (el) { el.innerHTML = PL.budgetHtml(pb); });
     if ($('due')) $('due').textContent = P.po_date && nz(P.delivery_days) ? thDate(addDays(P.po_date, num(P.delivery_days)), true) : '-';
     // ไตรมาส/วันที่ที่ถูกคำนวณ
     ['issue_quarter', 'issue_date'].forEach(function (k) { var el = $('f-' + k); if (el && document.activeElement !== el && el.value !== val(k)) el.value = val(k); });
@@ -1210,7 +1270,8 @@
       modal({ title: 'ยังยืนยันไม่ได้ — ข้อมูลยังไม่ครบ', html: '<p>กรอกให้ครบก่อน:</p><ul>' + m.map(function (x) { return '<li>' + esc(x.label) + (x.step !== E.step ? ' <span class="muted">(ขั้นที่ ' + x.step + ')</span>' : '') + '</li>'; }).join('') + '</ul>' });
       return;
     }
-    modal({ title: CONFIRM_LABEL[E.step] + '?', html: '<p>' + CONFIRM_TEXT[E.step] + '</p><p class="muted small">ระบบจะบันทึกข้อมูลก่อน แล้วจึงยืนยัน</p>',
+    var pb = planBudget();
+    modal({ title: CONFIRM_LABEL[E.step] + '?', html: (pb && pb.left < 0 ? '<div class="banner warn">งานนี้ทำให้<b>เกินงบของกิจกรรม ' + PL.money(-pb.left) + ' บาท</b> (งบ ' + PL.money(pb.total) + ' งานอื่นใช้ ' + PL.money(pb.used) + ' งานนี้ ' + PL.money(pb.self) + ')</div>' : '') + '<p>' + CONFIRM_TEXT[E.step] + '</p><p class="muted small">ระบบจะบันทึกข้อมูลก่อน แล้วจึงยืนยัน</p>',
       buttons: [{ label: 'ยกเลิก', value: false }, { label: 'ยืนยัน', value: true, cls: 'primary' }] }).then(function (ok) {
       if (!ok || E.busy) return;
       var J = E; setBusy(J, 'กำลังยืนยัน…');
@@ -1340,7 +1401,8 @@
           if (w('tor')) E.data.specs = src.specs;
           if (w('items')) E.data.items = src.items.length ? src.items : [blankItem()];
           if (w('cmte')) E.data.committees = src.committees;
-          if (w('proj')) ['project_name', 'admin_group', 'responsible_unit', 'budget_type', 'budget_source', 'reason', 'dept'].forEach(function (k) { E.data.proc[k] = src.proc[k] || ''; });
+          if (w('proj')) ['project_id', 'activity_name', 'project_name', 'admin_group', 'responsible_unit', 'budget_type', 'budget_source', 'reason', 'dept'].forEach(function (k) { E.data.proc[k] = src.proc[k] || ''; });
+          if (w('proj') && !(PL && PL.find(E.data.proc.project_id))) { E.data.proc.project_id = ''; E.data.proc.activity_name = ''; } // กิจกรรมที่ไม่อนุมัติแล้ว ไม่ผูกงานใหม่
           if (w('cond')) ['delivery_days', 'price_validity_days', 'warranty_years', 'repair_days', 'contract_sign_days', 'price_source', 'item_mode', 'po_line_unit'].forEach(function (k) { E.data.proc[k] = src.proc[k] || E.data.proc[k]; });
           if (w('vendor') && src.vendor) { E.data.vendor = src.vendor; E.data.proc.vendor_id = src.vendor.vendor_id; }
           markDirty('คัดลอกจาก ' + (docNo(d.proc) || d.proc.proc_id));
