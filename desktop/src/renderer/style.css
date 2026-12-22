@@ -20,3 +20,23 @@
 .upd-modal { position:fixed; inset:0; background:rgba(16,24,40,.35); display:flex; align-items:center; justify-content:center; z-index:90; }
 .upd-box { background:#fff; border-radius:14px; padding:20px 24px; max-width:460px; box-shadow:0 8px 28px rgba(16,24,40,.2); }
 .upd-box h3 { margin-top:0; } .upd-box .row { display:flex; gap:8px; flex-wrap:wrap; margin-top:12px; }
+
+/* แถบบอกว่ากำลังทำงาน (บนสุด ไม่บังจอ) */
+.busybar { position:fixed; top:0; left:0; right:0; height:3px; z-index:120; overflow:hidden; background:rgba(47,111,237,.15); pointer-events:none; }
+.busybar::before { content:''; position:absolute; top:0; bottom:0; width:35%; background:#2f6fed; animation:busybar 1.1s ease-in-out infinite; }
+@keyframes busybar { from { left:-35%; } to { left:100%; } }
+/* การ์ดแจ้งเตือนมุมขวาล่าง (ออกเอกสารเบื้องหลัง) */
+.notes { position:fixed; right:16px; bottom:16px; z-index:110; display:flex; flex-direction:column; gap:10px; width:360px; max-width:calc(100vw - 32px); pointer-events:none; }
+.note { pointer-events:auto; background:#fff; border:1px solid #e3e7ee; border-left:4px solid #2f6fed; border-radius:12px; box-shadow:0 8px 24px rgba(16,24,40,.16); padding:12px 14px; animation:notein .18s ease-out; }
+.note.ok { border-left-color:#12a150; } .note.bad { border-left-color:#d92d20; }
+.note .nh { display:flex; gap:8px; align-items:flex-start; }
+.note .nt { font-weight:600; flex:1; } .note .ns { font-size:13px; color:#475467; margin-top:2px; word-break:break-word; }
+.note .nx { border:0; background:none; font-size:18px; line-height:1; cursor:pointer; color:#667085; padding:0 2px; }
+.note .na { display:flex; gap:6px; flex-wrap:wrap; margin-top:10px; }
+.note .na .sbtn { padding:4px 10px; font-size:13px; }
+.note .nl { margin:8px 0 0; padding-left:18px; font-size:13px; max-height:180px; overflow:auto; }
+.note .nl a { color:#2f6fed; }
+.note .spin { width:14px; height:14px; border:2px solid #c7d4f7; border-top-color:#2f6fed; border-radius:50%; animation:spin .8s linear infinite; flex:none; margin-top:3px; }
+@keyframes spin { to { transform:rotate(360deg); } }
+@keyframes notein { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:none; } }
+.sbtn:disabled { opacity:.6; cursor:default; }

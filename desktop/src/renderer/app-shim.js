@@ -12,13 +12,28 @@
   function rowsOf(t) { if (!t) return []; if (Array.isArray(t)) return t; return t.rows.map(function (r) { var o = {}; t.cols.forEach(function (c, i) { o[c] = r[i]; }); return o; }); }
   var S = { user: null, ref: null, appVersion: '', perf: {} };
   function has(role) { return !!(S.user && (S.user.roles || []).indexOf(role) >= 0); }
+  // ทุกคำสั่ง: กดซ้ำคำสั่งเดิม (ชื่อ+ข้อมูลเหมือนกัน) ระหว่างที่ยังทำอยู่ → ได้ผลเดิม ไม่ส่งซ้ำ
+  // และถ้าใช้เวลาเกิน 150 มิลลิวินาที แถบบาง ๆ บนสุดของจอจะวิ่ง ให้รู้ว่าโปรแกรมกำลังทำงาน (ไม่บังหน้าจอ)
+  var inflight = {}, pending = 0, barTimer = null;
+  function bar() {
+    var el = $('busybar'); if (!el) return;
+    if (pending > 0) { if (!barTimer && el.hidden) barTimer = setTimeout(function () { barTimer = null; if (pending > 0) el.hidden = false; }, 150); }
+    else { clearTimeout(barTimer); barTimer = null; el.hidden = true; }
+  }
   function run(name) {
     var args = Array.prototype.slice.call(arguments, 1);
-    return window.api.proc(name, args).then(function (r) {
+    var key = name + ':' + JSON.stringify(args);
+    if (inflight[key]) return inflight[key];
+    pending++; bar();
+    var done = function () { delete inflight[key]; pending--; bar(); };
+    var p = window.api.proc(name, args).then(function (r) {
+      done();
       if (!r.ok) { var e = new Error(r.error.message); e.code = r.error.code; throw e; }
       if (window.__afterProcCall) window.__afterProcCall(name);
       return r.data;
-    });
+    }, function (e) { done(); throw e; });
+    inflight[key] = p;
+    return p;
   }
   // แคชของหน้าเว็บ: ในโปรแกรมข้อมูลอยู่ในฐานข้อมูลในเครื่องแล้ว จึงเก็บในหน่วยความจำพอ
   var mem = {};
@@ -35,6 +50,6 @@
   function loadShow(key, msg, opt) { opt = opt || {}; LOADS[key] = { msg: msg, sub: opt.sub, now: !!opt.now }; order = order.filter(function (k) { return k !== key; }); order.push(key); render(); }
   function loadHide(key) { if (LOADS[key]) { delete LOADS[key]; render(); } }
   function withLoad(key, msg, p, opt) { loadShow(key, msg, opt); return p.then(function (v) { loadHide(key); return v; }, function (e) { loadHide(key); throw e; }); }
-  window.App = { $: $, esc: esc, run: run, toast: toast, rowsOf: rowsOf, has: has, S: S, idb: idb, go: function () {}, loadShow: loadShow, loadHide: loadHide,
+  window.App = { $: $, esc: esc, run: run, busyBar: function (d) { pending += d; bar(); }, toast: toast, rowsOf: rowsOf, has: has, S: S, idb: idb, go: function () {}, loadShow: loadShow, loadHide: loadHide,
     withLoad: withLoad, navToken: function () { return 0; }, isCurrent: function () { return true; }, resetCache: function () { mem = {}; } };
 })();

@@ -34,7 +34,7 @@ class Client {
     this.onState = opt.onState || (() => {});
     this.gw = null; this.store = null; this.timer = null;
     this.proc = new ProcApi(this);
-    this.docs = new Docs(this, { defaultRoot: opt.docRoot || '', pdf: opt.pdf });
+    this.docs = new Docs(this, { defaultRoot: opt.docRoot || '', pdf: opt.pdf, onJob: opt.onDocJob });
     this.state = { pending: 0, outboxErrors: [], screen: 'setup', online: null, lastSync: '', syncing: false, error: '', warning: '', user: null, env: '', serverVersion: '' };
     fs.mkdirSync(this.dataDir, { recursive: true });
     this.settings = Object.assign({ gatewayUrl: '', deviceName: os.hostname(), clearOnLogout: false }, this._readJson('settings.json', {}));

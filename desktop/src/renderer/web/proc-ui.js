@@ -922,8 +922,9 @@
         (d ? '<div class="doc muted small">ออกล่าสุด ' + esc(String(d.created_at).slice(0, 16)) + ' · <a target="_blank" href="' + esc(d.url || ('https://drive.google.com/file/d/' + d.file_id + '/view')) + '">เปิดไฟล์</a>' + (d.pdf_url ? ' · <a target="_blank" href="' + esc(d.pdf_url) + '">PDF</a>' : '') + '</div>' : '') + '</div>';
     }).join('') + '</div>';
     html += '<div class="sec" style="margin:0"><h4 style="margin:0 0 6px">ทั้งชุด</h4><p class="muted small" style="margin:0 0 8px">ออกเอกสารทุกแบบที่ข้อมูลครบ พร้อมไฟล์ "ชุดรวม" สำหรับพิมพ์ทีเดียว</p>' +
-      (canWrite() && E.data.proc.status !== 'void' ? '<button class="btn small" id="gen-all"' + (E.isNew ? ' disabled title="บันทึกก่อน"' : '') + '>📚 รวมเล่มทั้งชุด</button>' : '') +
-      '<p class="muted small" style="margin:8px 0 0">ได้ไฟล์ Word (.docx) → เปิดใน Word แล้ว "บันทึกเป็น PDF"</p></div>';
+      (canWrite() && E.data.proc.status !== 'void' ? (GEN[genKey(E.data.proc.proc_id, 'all')] ? '<button class="btn small" id="gen-all" disabled>⏳ กำลังรวมเล่ม…</button>'
+        : '<button class="btn small" id="gen-all"' + (E.isNew ? ' disabled title="บันทึกก่อน"' : '') + '>📚 รวมเล่มทั้งชุด</button>') : '') +
+      '<p class="muted small" style="margin:8px 0 0">ได้ไฟล์ Word ก่อน แล้วโปรแกรมทำ PDF ต่อเบื้องหลัง เสร็จแล้วแจ้งที่มุมขวาล่าง</p></div>';
     $('ed-side').innerHTML = html;
     $('ed-side').onclick = function (e) {
       var a = e.target.closest('[data-goto]');
@@ -950,7 +951,8 @@
     var wait = E.stale ? ' disabled title="กำลังตรวจข้อมูลล่าสุด…"' : '';
     var html = '<div class="state" id="act-state"></div>';
     if (E.canEdit) html += '<button class="btn" id="act-save"' + wait + '>💾 บันทึกร่าง</button>';
-    if (canWrite() && P.status !== 'void') html += '<button class="btn" id="act-gen"' + (E.isNew ? ' disabled title="บันทึกก่อน"' : wait) + '>📄 ออกเอกสารขั้นนี้</button>';
+    if (canWrite() && P.status !== 'void') html += GEN[genKey(P.proc_id, E.step)] ? '<button class="btn" id="act-gen" disabled>⏳ กำลังทำเอกสาร…</button>'
+      : '<button class="btn" id="act-gen"' + (E.isNew ? ' disabled title="บันทึกก่อน"' : wait) + '>📄 ออกเอกสารขั้นนี้</button>';
     if (E.canEdit && s.confirmTo && P.status !== 'void') {
       html += confirmed ? '<button class="btn" disabled>✓ ยืนยันแล้ว</button>'
         : '<button class="btn primary" id="act-confirm"' + (prevOk ? wait : ' disabled title="ยืนยันขั้นก่อนหน้าก่อน"') + '>' + CONFIRM_LABEL[s.step] + '</button>';
@@ -1078,42 +1080,46 @@
       }).then(function (go) { if (go) generate(E.step); }).catch(function (e) { busyOff(); toast(e.message, true); });
     });
   }
-  var genBusy = false;
+  // ออกเอกสารเบื้องหลัง (โปรแกรม): กดแล้วใช้งานต่อได้ทันที ผลแจ้งที่การ์ดมุมขวาล่าง (app.js) — ปุ่มขึ้น "กำลังทำ…" และกันกดซ้ำ
+  var GEN = {};
+  function genKey(id, which) { return id + ':' + which; }
+  function genOn(id, which, on) {
+    if (on) GEN[genKey(id, which)] = true; else delete GEN[genKey(id, which)];
+    if (E && E.data && E.data.proc.proc_id === id) { renderAct(); renderSide(); }
+  }
   function generate(which) {
-    if (genBusy) { toast('กำลังสร้างเอกสารอยู่ — รอให้เสร็จก่อน'); return; } // กันกดซ้ำ (สร้างซ้อนกันจะช้าลงทั้งคู่)
+    var J = E, id = J.data.proc.proc_id;
+    if (GEN[genKey(id, which)]) { toast('เอกสารชุดนี้กำลังทำอยู่ — เสร็จแล้วจะแจ้งที่มุมขวาล่าง'); return; }
+    if (which !== 'all') {
+      var m = missing(stepDef(which).forms);
+      if (m.length) { modal({ title: 'ยังออกเอกสารไม่ได้', html: '<p>ข้อมูลที่ยังขาด:</p><ul>' + m.map(function (x) { return '<li>' + esc(x.label) + '</li>'; }).join('') + '</ul>' }); return; }
+    }
+    genOn(id, which, true);
     var doIt = function () {
-      var forms = which === 'all' ? 'ทุกแบบที่ข้อมูลครบ + ชุดรวม' : stepDef(which).forms.join(', ');
-      if (which !== 'all') {
-        var m = missing(stepDef(which).forms);
-        if (m.length) { genBusy = false; modal({ title: 'ยังออกเอกสารไม่ได้', html: '<p>ข้อมูลที่ยังขาด:</p><ul>' + m.map(function (x) { return '<li>' + esc(x.label) + '</li>'; }).join('') + '</ul>' }); return; }
-      }
-      busyOn('กำลังสร้างเอกสาร ' + forms, 'ใช้เวลาประมาณ 10–60 วินาที กรุณาอย่าปิดหน้านี้');
-      var J = E;
+      toast('กำลังทำเอกสารเบื้องหลัง — ใช้งานต่อได้เลย เสร็จแล้วจะแจ้งที่มุมขวาล่าง');
       run('apiProcGenerate', J.data.proc.proc_id, which).then(function (r) {
-        busyOff(); genBusy = false;
-        var list = r.files.map(function (f) { return '<li><a target="_blank" href="' + esc(f.url) + '">' + esc(f.name) + '</a>' + (f.pdf_url ? ' · <a target="_blank" href="' + esc(f.pdf_url) + '">PDF</a>' : '') + (f.missing.length ? ' <span class="muted">(ไม่มีค่า: ' + esc(f.missing.join(', ')) + ')</span>' : '') + '</li>'; }).join('') +
-          (r.combined ? '<li><a target="_blank" href="' + esc(r.combined.url) + '"><b>' + esc(r.combined.name) + '</b></a></li>' : '');
-        modal({ title: '✓ สร้างเอกสารแล้ว', wide: true, html: '<ul>' + list + '</ul><p><a class="btn small" target="_blank" href="' + esc(r.folderUrl) + '">📁 เปิดโฟลเดอร์เอกสารของงานนี้</a></p>' +
-          '<p class="muted small">' + esc(r.note || 'ไฟล์เป็น Word (.docx) — เปิดด้วย Microsoft Word ตรวจทาน แล้วเลือก "บันทึกเป็น PDF" เพื่อพิมพ์/ส่งต่อ') + ' · ถ้าออกซ้ำ ฉบับเดิมจะอยู่ในโฟลเดอร์ "ฉบับก่อนหน้า"</p>',
-          buttons: r.local ? [{ label: 'ปิด', value: false }, { label: '☁ ส่งชุดนี้ขึ้น Drive ของงาน', value: 'up', cls: 'primary' }] : undefined }).then(function (v) {
-          if (v !== 'up') return;
-          busyOn('กำลังส่งเอกสารขึ้น Drive…', 'ส่ง PDF ถ้ามี ไม่งั้นส่งไฟล์ Word');
-          run('apiProcUploadDocs', J.data.proc.proc_id, r.files.map(function (f) { return f.form_key; }).concat(r.combined ? ['_combined'] : [])).then(function (u) {
-            busyOff();
-            if (J === E && u.folderUrl) { J.folderUrl = J.folderUrl || u.folderUrl; if (u.folderId) J.data.proc.folder_id = u.folderId; renderTop(); }
-            modal({ title: '✓ ส่งขึ้น Drive แล้ว ' + u.count + ' ไฟล์', html: '<p><a class="btn small" target="_blank" href="' + esc(u.folderUrl) + '">📁 เปิดโฟลเดอร์ของงานใน Drive</a></p>' });
-          }).catch(function (e) { busyOff(); toast(e.message, true); });
-        });
-        // ใช้ผลที่ได้กลับมาเลย ไม่ต้องเปิดงานใหม่ทั้งงาน
-        if (J === E) {
-          Object.keys(r.docs || {}).forEach(function (k) { J.docs[k] = r.docs[k]; });
-          J.folderUrl = r.folderUrl || J.folderUrl; if (r.folderId) J.data.proc.folder_id = r.folderId;
-          renderTop(); renderSide(); cacheJob(J);
-        }
-      }).catch(function (e) { busyOff(); genBusy = false; toast(e.message, true); });
+        genOn(id, which, false);
+        // ได้ไฟล์ Word แล้ว: อัปเดตแผงข้างเลย ไม่ต้องเปิดงานใหม่ (PDF แจ้งตามมาทาง docsUpdated)
+        Object.keys(r.docs || {}).forEach(function (k) { J.docs[k] = r.docs[k]; });
+        J.folderUrl = r.folderUrl || J.folderUrl; if (r.folderId) J.data.proc.folder_id = r.folderId;
+        if (J === E) { renderTop(); renderSide(); }
+        cacheJob(J);
+      }).catch(function () { genOn(id, which, false); }); // ข้อผิดพลาดแจ้งที่การ์ดมุมจอแล้ว
     };
-    genBusy = true;
-    if (E.dirty || E.saving) save(true).then(function (ok) { if (ok) doIt(); else genBusy = false; }); else doIt();
+    if (J.dirty || J.saving) save(true).then(function (ok) { if (ok) doIt(); else genOn(id, which, false); }); else doIt();
+  }
+  /** แจ้งจากโปรแกรมเมื่อ PDF ที่ทำเบื้องหลังเสร็จ — อัปเดตลิงก์ในแผงข้างถ้าเปิดงานนั้นอยู่ */
+  function docsUpdated(id, docs, folderUrl) {
+    if (!E || !E.data || E.data.proc.proc_id !== id) return;
+    Object.keys(docs || {}).forEach(function (k) { E.docs[k] = docs[k]; });
+    if (folderUrl) E.folderUrl = folderUrl;
+    renderTop(); renderSide(); cacheJob(E);
+  }
+  /** ไปที่งาน (จากการ์ดแจ้งเตือน) — ถ้ากำลังแก้งานอื่นค้างไว้ ให้บันทึกก่อน */
+  function openFromOutside(id, step) {
+    if (E && E.data && E.data.proc.proc_id === id) { if (step && step !== E.step) gotoStep(step); return true; }
+    if (E && (E.dirty || E.saving)) { toast('มีงานที่แก้แล้วยังไม่ได้บันทึก — กดบันทึกก่อน แล้วค่อยไปที่งานอื่น', true); return false; }
+    openJob(id, step || undefined); return true;
   }
 
   // ================================================================ ผู้ขาย / คัดลอก / ประวัติ / ยกเลิก
@@ -1206,17 +1212,20 @@
     }).catch(function (e) { var b = $('log-box'); if (b) b.innerHTML = '<div class="banner bad">' + esc(e.message) + '</div>'; });
   }
   function voidJob() {
+    var id = E.data.proc.proc_id;
     modal({ title: 'ยกเลิกงานนี้?', html: '<p>ข้อมูลและเอกสารจะยังอยู่ แต่สถานะเป็น "ยกเลิก" และเลขที่ที่ออกไปแล้วจะไม่ถูกนำกลับมาใช้</p>' +
       '<label class="lb">เหตุผลที่ยกเลิก<span class="req">*</span></label><textarea class="p-in" id="void-r" placeholder="เช่น ผู้ขายไม่สามารถส่งของได้"></textarea>',
       buttons: [{ label: 'ไม่ยกเลิก', value: false }, { label: 'ยืนยันยกเลิกงาน', value: true, cls: 'danger' }],
-      collect: function (bg) { var r = bg.querySelector('#void-r').value.trim(); if (!r) { toast('กรอกเหตุผลก่อน', true); return false; } return r; }
-    }).then(function (reason) {
-      if (!reason) return;
-      var id = E.data.proc.proc_id;
-      run('apiProcVoid', id, reason).then(function () { toast('ยกเลิกงานแล้ว'); E.dirty = false; idb.del('proc:job:' + id); LIST && (LIST.rows.forEach(function (r) { if (r.proc_id === id) r.status = 'void'; }), cacheList()); openJob(id, 1); })
-        .catch(function (e) { toast(e.message, true); });
+      // กดแล้วปุ่มขึ้น "กำลังบันทึก…" และกดซ้ำไม่ได้จนกว่าจะเสร็จ ถ้าไม่สำเร็จแจ้งในกล่อง
+      collect: function (bg) {
+        var r = bg.querySelector('#void-r').value.trim(); if (!r) { toast('กรอกเหตุผลก่อน', true); return false; }
+        return run('apiProcVoid', id, r).then(function () { return true; });
+      }
+    }).then(function (done) {
+      if (!done) return;
+      toast('ยกเลิกงานแล้ว'); E.dirty = false; idb.del('proc:job:' + id); LIST && (LIST.rows.forEach(function (r) { if (r.proc_id === id) r.status = 'void'; }), cacheList()); openJob(id, 1);
     });
   }
 
-  window.ProcUI = { show: show, isDirty: function () { return !!(E && (E.dirty || E.saving)); } };
+  window.ProcUI = { show: show, docsUpdated: docsUpdated, openJob: openFromOutside, isDirty: function () { return !!(E && (E.dirty || E.saving)); } };
 })();

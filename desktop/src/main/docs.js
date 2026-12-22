@@ -12,6 +12,7 @@ const engine = require('./docgen/engine');
 const pdf = require('./docgen/pdf');
 const { GatewayError } = require('./gateway');
 
+const fileUrl = (p) => pathToFileURL(p).href;
 const nz = (v) => !(v === null || v === undefined || String(v).trim() === '');
 const ASSET_MAX_AGE = 6 * 3600e3;
 const NO_ACTION_MSG = 'ประตูยังไม่มีคำสั่งดึงแม่แบบเอกสาร (doc_assets) — ต้องเพิ่มฝั่ง Apps Script ก่อน จึงจะออกเอกสารในโปรแกรมได้';
@@ -21,7 +22,9 @@ class Docs {
     this.c = client;
     this.defaultRoot = (opt && opt.defaultRoot) || '';
     this.pdf = (opt && opt.pdf) || pdf;
-    this.busy = null;
+    this.onJob = (opt && opt.onJob) || (() => {});
+    this.jobs = new Map(); this.seq = 0;
+    this.wordChain = Promise.resolve(); this.pdfChain = Promise.resolve(); this.refreshing = null;
   }
   get store() { return this.c.store; }
   root() { return (this.c.settings && this.c.settings.docRoot) || this.defaultRoot; }
@@ -99,76 +102,164 @@ class Docs {
 
   localDocs(procId) { return ((this.store && this.store.get('docs_local', {})) || {})[procId] || null; }
 
-  /** ออกเอกสาร: which = เลขขั้น 1–5 หรือ 'all' (ทุกแบบที่ข้อมูลครบ + ชุดรวม) */
-  async generate(procId, which, realId) {
-    if (this.busy) throw new GatewayError('BUSY', 'กำลังสร้างเอกสารอยู่ — รอให้เสร็จก่อน');
-    this.busy = this._generate(procId, which, realId);
-    try { return await this.busy; } finally { this.busy = null; }
+  /** งานออกเอกสารที่ยังไม่จบ (ใช้กันติดตั้งอัปเดต/ออกจากระบบระหว่างทำ) */
+  active() { return this.jobs.size; }
+  /** รอให้งานเอกสารทุกงานจบ (ทั้ง Word และ PDF) — ใช้ในชุดทดสอบ */
+  async idle() { while (this.jobs.size) await Promise.all([...this.jobs.values()].map((j) => j.doneP.catch(() => {}))); }
+
+  _emit(job) {
+    try {
+      this.onJob({ id: job.id, procId: job.procId, which: job.which, title: job.title, phase: job.phase, note: job.note || '', error: job.error || '',
+        forms: job.forms || [], docs: job.docs || {}, folderUrl: job.result ? job.result.folderUrl : '', files: job.result ? job.result.files : [], combined: job.result ? job.result.combined : null });
+    } catch (e) { /* หน้าต่างปิดไปแล้ว */ }
   }
 
-  async _generate(procId, which, realId) {
-    const id = realId || procId;
-    const bundle = this.store.getProc(id);
-    if (!bundle) throw new GatewayError('NOT_FOUND', 'ไม่พบงานรหัส ' + procId + ' ในเครื่อง');
+  /**
+   * ออกเอกสาร: which = เลขขั้น 1–5 หรือ 'all' (ทุกแบบที่ข้อมูลครบ + ชุดรวม)
+   * คืนผลทันทีที่ได้ไฟล์ Word แล้ว — PDF ทำต่อเบื้องหลัง แจ้งความคืบหน้าผ่าน onJob
+   * กดซ้ำชุดเดิมระหว่างที่ยังทำอยู่ → ได้งานเดิม ไม่สร้างซ้ำ
+   */
+  generate(procId, which, realId) {
+    const id = realId || procId, key = id + ':' + which;
+    const ex = this.jobs.get(key);
+    if (ex) return ex.wordP.then((r) => Object.assign({}, r, { again: true }));
+    const bundle = this.store && this.store.getProc(id);
+    const job = { id: ++this.seq, key, procId, realId: id, which, phase: 'working', store: this.store,
+      title: bundle ? ((bundle.proc.proc_no ? 'เลขที่ ' + bundle.proc.proc_no + ' · ' : '') + (bundle.proc.subject || procId)) : procId };
+    this.jobs.set(key, job);
+    const wordP = this.wordChain.then(() => this._word(job));
+    this.wordChain = wordP.catch(() => {});
+    job.wordP = wordP.then((r) => {
+      if (job.pdfJobs) { job.phase = 'word-ready'; job.note = 'ได้ไฟล์ Word แล้ว กำลังทำ PDF ต่อเบื้องหลัง'; }
+      else { job.phase = 'done'; this.jobs.delete(key); }
+      r.note = job.note; r.pdfPending = !!job.pdfJobs; r.jobId = job.id;
+      this._emit(job);
+      return r;
+    }, (e) => { job.phase = 'error'; job.error = e.message || String(e); this.jobs.delete(key); this._emit(job); throw e; });
+    job.doneP = job.wordP.then(() => {
+      if (!job.pdfJobs) return;
+      const p = this.pdfChain.then(() => this._pdf(job));
+      this.pdfChain = p.catch(() => {});
+      return p;
+    }).then(() => {}, () => {});
+    // งานแรกแจ้ง "กำลังทำ" ให้หน้าจอขึ้นการ์ดทันที
+    this._emit(job);
+    return job.wordP;
+  }
+
+  /** ใช้แม่แบบในเครื่องก่อน (แม้เก่า) ให้ออกได้ทันที แล้วค่อยดึงฉบับใหม่เบื้องหลังถ้าเก่าเกิน 6 ชม. */
+  async _assetsFast() {
+    const a = this.assets();
+    if (a && a.templates.some((t) => t.b64)) {
+      if (Date.now() - (a.at || 0) >= ASSET_MAX_AGE && !this.refreshing) {
+        this.refreshing = this.refreshAssets().catch(() => {}).then(() => { this.refreshing = null; });
+      }
+      return a;
+    }
+    return this.ensureAssets(false);
+  }
+
+  async _word(job) {
+    const store = job.store;
+    if (!store || store !== this.store) throw new GatewayError('FAILED', 'ออกจากระบบแล้ว — เข้าสู่ระบบแล้วลองใหม่');
+    const bundle = store.getProc(job.realId);
+    if (!bundle) throw new GatewayError('NOT_FOUND', 'ไม่พบงานรหัส ' + job.procId + ' ในเครื่อง');
     if (bundle.proc.status === 'void') throw new GatewayError('FAILED', 'งานนี้ถูกยกเลิกแล้ว');
     const root = this.root();
     if (!root) throw new GatewayError('NO_ROOT', 'ยังไม่ได้ตั้งโฟลเดอร์เก็บเอกสาร');
-    const assets = await this.ensureAssets(false);
-    const data = engine.makeData(bundle, this.store.get('ref', {}), assets);
-    const steps = (this.store.get('meta', {}) || {}).steps || [];
+    let assets = await this._assetsFast();
+    const data = engine.makeData(bundle, store.get('ref', {}), assets);
+    const steps = (store.get('meta', {}) || {}).steps || [];
     let forms;
-    if (which === 'all') {
+    if (job.which === 'all') {
       forms = [];
       steps.forEach((s) => s.forms.forEach((f) => { if (!this.missing(data, [f]).length) forms.push(f); }));
       if (!forms.length) throw new GatewayError('FAILED', 'ยังไม่มีเอกสารที่ข้อมูลครบพอจะออกได้');
     } else {
-      const s = steps.find((x) => Number(x.step) === Number(which));
-      if (!s) throw new GatewayError('FAILED', 'ไม่รู้จักขั้นที่ ' + which);
+      const s = steps.find((x) => Number(x.step) === Number(job.which));
+      if (!s) throw new GatewayError('FAILED', 'ไม่รู้จักขั้นที่ ' + job.which);
       forms = s.forms;
       const miss = this.missing(data, forms);
       if (miss.length) throw new GatewayError('FAILED', 'ยังขาดข้อมูล: ' + miss.map((m) => m.label).join(', '));
     }
+    job.forms = forms;
+    const hasAll = (a) => forms.every((f) => a.templates.some((t) => t.form_key === f && t.b64));
+    if (!hasAll(assets)) { try { assets = await this.refreshAssets(); } catch (e) { if (e.code === 'NO_DOC_ACTION') throw e; } }
     const templates = assets.templates.filter((t) => t.b64).map((t) => Object.assign({}, t, { buf: Buffer.from(t.b64, 'base64') }));
     const lack = forms.filter((f) => !templates.some((t) => t.form_key === f));
     if (lack.length) throw new GatewayError('FAILED', 'ยังไม่มีแม่แบบ ' + lack.join(', ') + ' ในเครื่อง — ต่อเน็ตแล้วลองใหม่');
     const env = assets.env || this.c.settings.env || '';
-    const r = await engine.generate(data, templates, { root, env, forms, combined: which === 'all' });
+    const r = await engine.generate(data, templates, { root, env, forms, combined: job.which === 'all' });
+    job.r = r; job.label = data.proc.proc_no || data.proc.proc_id;
 
-    // PDF ด้วย Word ในเครื่อง
-    let note = '';
-    const pdfOn = this.c.settings.pdf !== false;
-    if (pdfOn) {
-      const jobs = r.files.map((f) => ({ src: f.path, dst: f.path.replace(/\.docx$/i, '.pdf') }));
-      if (r.combined) jobs.push({ src: r.combined.path, dst: r.combined.path.replace(/\.docx$/i, '.pdf') });
+    const at = this.c.nowStamp(), by = 'app:' + ((this.c.state.user && this.c.state.user.username) || '');
+    const docs = {};
+    r.files.forEach((f) => { docs[f.form_key] = { form_key: f.form_key, created_at: at, created_by: by, url: fileUrl(f.path), pdf_url: '', path: f.path, local: true }; });
+    job.docs = docs;
+    this._saveDocs(job, docs, r.folder);
+    if (this.c.settings.pdf !== false) {
+      job.pdfJobs = r.files.map((f) => ({ src: f.path, dst: f.path.replace(/\.docx$/i, '.pdf') }));
+      if (r.combined) job.pdfJobs.push({ src: r.combined.path, dst: r.combined.path.replace(/\.docx$/i, '.pdf') });
+    } else job.note = 'ไฟล์เป็น Word (.docx) เก็บไว้ในเครื่องนี้';
+    job.result = this._result(job);
+    return job.result;
+  }
+
+  async _pdf(job) {
+    const r = job.r, jobs = job.pdfJobs;
+    try {
       jobs.forEach((j) => { if (fs.existsSync(j.dst)) keepPrevPdf(j.dst); });
       const p = await this.pdf.convert(jobs);
       const okSet = new Set((p.results || []).filter((x) => x.ok).map((x) => x.src));
-      r.files.forEach((f) => { if (okSet.has(f.path)) f.pdf = f.path.replace(/\.docx$/i, '.pdf'); });
+      r.files.forEach((f) => { if (okSet.has(f.path)) { f.pdf = f.path.replace(/\.docx$/i, '.pdf'); job.docs[f.form_key].pdf_url = fileUrl(f.pdf); } });
       if (r.combined && okSet.has(r.combined.path)) r.combined.pdf = r.combined.path.replace(/\.docx$/i, '.pdf');
-      if (!p.ok && p.detail) this.log('PDF ' + (data.proc.proc_no || data.proc.proc_id) + ' — ' + (p.error || '') + '\n' + p.detail);
-      if (p.noWord) note = 'ไม่พบ Microsoft Word ในเครื่องนี้ จึงยังไม่ได้ทำ PDF — เปิดไฟล์ Word แล้วบันทึกเป็น PDF เองได้';
-      else if (!p.ok) note = 'ได้ไฟล์ Word แล้ว แต่ทำ PDF ได้ ' + okSet.size + ' จาก ' + jobs.length + ' ไฟล์ — เปิดไฟล์ Word แล้วบันทึกเป็น PDF เองได้ (รายละเอียดอยู่ในไฟล์บันทึก ที่หน้าตั้งค่า)';
-      else note = 'ได้ไฟล์ Word และ PDF แล้ว เก็บไว้ในเครื่องนี้';
-    } else note = 'ไฟล์เป็น Word (.docx) เก็บไว้ในเครื่องนี้';
+      if (!p.ok && p.detail) this.log('PDF ' + job.label + ' — ' + (p.error || '') + '\n' + p.detail);
+      if (p.noWord) job.note = 'ไม่พบ Microsoft Word ในเครื่องนี้ จึงยังไม่ได้ทำ PDF — เปิดไฟล์ Word แล้วบันทึกเป็น PDF เองได้';
+      else if (!p.ok) job.note = 'ได้ไฟล์ Word แล้ว แต่ทำ PDF ได้ ' + okSet.size + ' จาก ' + jobs.length + ' ไฟล์ — เปิดไฟล์ Word แล้วบันทึกเป็น PDF เองได้ (รายละเอียดอยู่ในไฟล์บันทึก ที่หน้าตั้งค่า)';
+      else job.note = 'ได้ไฟล์ Word และ PDF แล้ว เก็บไว้ในเครื่องนี้';
+      this._saveDocs(job, job.docs, r.folder);
+    } catch (e) {
+      this.log('PDF ' + job.label + ' — ' + (e.stack || e.message || e));
+      job.note = 'ได้ไฟล์ Word แล้ว แต่ทำ PDF ไม่สำเร็จ — เปิดไฟล์ Word แล้วบันทึกเป็น PDF เองได้ (รายละเอียดอยู่ในไฟล์บันทึก ที่หน้าตั้งค่า)';
+    }
+    job.result = this._result(job);
+    job.phase = 'done';
+    this.jobs.delete(job.key);
+    this._emit(job);
+  }
 
-    const at = this.c.nowStamp(), by = 'app:' + ((this.c.state.user && this.c.state.user.username) || '');
-    const url = (p) => pathToFileURL(p).href;
-    const docs = {};
-    r.files.forEach((f) => { docs[f.form_key] = { form_key: f.form_key, created_at: at, created_by: by, url: url(f.path), pdf_url: f.pdf ? url(f.pdf) : '', path: f.path, local: true }; });
-    const all = this.store.get('docs_local', {}) || {};
-    all[id] = Object.assign({}, all[id] || {}, docs);
-    all[id]._folder = r.folder;
-    this.store.set('docs_local', all);
-    this.store.save();
+  /** บันทึกว่าออกเอกสารอะไรไว้ในเครื่อง — ถ้าออกจากระบบไปแล้วระหว่างทำ ไม่บันทึกลงฐานข้อมูลของคนอื่น */
+  _saveDocs(job, docs, folder) {
+    const store = job.store;
+    if (!store || store !== this.store) return;
+    const all = store.get('docs_local', {}) || {};
+    all[job.realId] = Object.assign({}, all[job.realId] || {}, docs);
+    all[job.realId]._folder = folder;
+    store.set('docs_local', all);
+    store.save();
+  }
+
+  _result(job) {
+    const r = job.r;
     return {
-      folderUrl: url(r.folder), folderId: '', style: r.style, docs, note, local: true,
-      files: r.files.map((f) => ({ form_key: f.form_key, name: f.name, url: url(f.path), pdf_url: f.pdf ? url(f.pdf) : '', missing: f.missing })),
-      combined: r.combined ? { name: r.combined.name, url: url(r.combined.path), pdf_url: r.combined.pdf ? url(r.combined.pdf) : '' } : null
+      folderUrl: fileUrl(r.folder), folderId: '', style: r.style, docs: job.docs, note: job.note || '', local: true,
+      files: r.files.map((f) => ({ form_key: f.form_key, name: f.name, url: fileUrl(f.path), pdf_url: f.pdf ? fileUrl(f.pdf) : '', missing: f.missing })),
+      combined: r.combined ? { name: r.combined.name, url: fileUrl(r.combined.path), pdf_url: r.combined.pdf ? fileUrl(r.combined.pdf) : '' } : null
     };
   }
 
   /** ส่งไฟล์ที่ออกในเครื่องขึ้นโฟลเดอร์ของงานใน Drive (คำสั่ง upload ของประตู) — PDF ถ้ามี ไม่งั้น Word */
-  async upload(procId, keys) {
+  upload(procId, keys) {
+    // กดส่งซ้ำระหว่างที่ยังส่งอยู่ → ได้งานเดิม ไม่ส่งไฟล์ซ้ำ
+    this.uploading = this.uploading || new Map();
+    const k = procId + ':' + (keys || []).join(',');
+    if (this.uploading.has(k)) return this.uploading.get(k);
+    const p = this._upload(procId, keys).finally(() => this.uploading.delete(k));
+    this.uploading.set(k, p);
+    return p;
+  }
+
+  async _upload(procId, keys) {
     const local = this.localDocs(procId);
     if (!local) throw new GatewayError('FAILED', 'ยังไม่มีเอกสารที่ออกในเครื่องของงานนี้');
     const list = [];

@@ -62,7 +62,8 @@ function boot(opt) {
     allowLocal: !!opt.allowLocal && !app.isPackaged,
     docRoot: opt.docRoot || path.join(app.getPath('documents'), 'ระบบจัดซื้อพัสดุ'),
     pdf: opt.pdf,
-    onState: (s) => { if (win && !win.isDestroyed()) win.webContents.send('state', s); }
+    onState: (s) => { if (win && !win.isDestroyed()) win.webContents.send('state', s); },
+    onDocJob: (j) => { if (win && !win.isDestroyed()) win.webContents.send('docjob', j); }
   });
   handle('state', () => client.getState());
   handle('start', () => client.start().then(() => client.getState()));
@@ -81,7 +82,11 @@ function boot(opt) {
   handle('updateState', () => upd.state());
   handle('updateCheck', () => upd.check());
   handle('updateDownload', () => upd.download());
-  handle('updateInstall', () => upd.install());
+  handle('updateInstall', () => {
+    if (client.docs.active()) throw Object.assign(new Error('กำลังทำเอกสารอยู่ — รอให้เสร็จก่อน แล้วค่อยกดติดตั้ง'), { code: 'BUSY' });
+    return upd.install();
+  });
+  handle('docActive', () => client.docs.active());
   handle('docInfo', () => {
     const a = client.docs.assets();
     return { root: client.docs.root(), pdf: client.settings.pdf !== false,
