@@ -53,10 +53,11 @@ function render(s) {
   $('net').className = 'pill ' + (s.online === false ? 'off' : s.online ? 'on' : '');
   $('pending').textContent = s.pending ? 'ยังไม่ส่ง ' + s.pending + ' รายการ' : ''; $('pending').classList.toggle('hidden', !s.pending);
   const inMain = s.screen === 'main';
+  document.body.classList.toggle('in-main', inMain && !settingsOpen);
   $('lastsync').textContent = inMain ? (s.syncing ? 'กำลังดึงข้อมูล…' : timeAgo(s.lastSync)) : '';
   $('btn-sync').classList.toggle('hidden', !inMain); $('btn-sync').disabled = !!s.syncing;
   $('btn-logout').classList.toggle('hidden', !s.user);
-  $('who').textContent = s.user ? (s.user.display_name || s.user.username) : '';
+  $('who').textContent = s.user ? (s.user.display_name || s.user.username) : 'เมนู';
   $('warn').textContent = s.warning || ''; $('warn').classList.toggle('hidden', !s.warning);
   const errs = s.outboxErrors || [];
   $('oberr-msg').textContent = errs.length ? 'ส่งขึ้นเซิร์ฟเวอร์ไม่ได้ ' + errs.length + ' รายการ: ' + errs.map((e) => e.proc_id + ' — ' + e.error).join(' | ') : '';
@@ -94,6 +95,12 @@ $('s-save').onclick = () => busy('กำลังทดสอบลิงก์�
 });
 $('s-cancel').onclick = () => { settingsOpen = false; render(S); };
 $('btn-settings').onclick = openSettings;
+// เมนูผู้ใช้ (มุมขวาบน): ตั้งค่า ตรวจหาอัปเดต ออกจากระบบ
+function userMenu(on) { $('user-menu').hidden = !on; $('btn-user').setAttribute('aria-expanded', String(on)); if (on) $('btn-settings').focus(); }
+$('btn-user').onclick = (e) => { e.stopPropagation(); userMenu($('user-menu').hidden); };
+document.addEventListener('click', () => userMenu(false));
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('user-menu').hidden) { userMenu(false); $('btn-user').focus(); } });
+$('btn-update').onclick = () => { openSettings(); $('s-upd').click(); $('s-upd').scrollIntoView({ block: 'center' }); };
 $('f-login').onsubmit = (e) => { e.preventDefault(); busy('กำลังเข้าสู่ระบบ…', async () => { const s = await run('login', $('l-user').value.trim(), $('l-pass').value); $('l-pass').value = ''; render(s); }); };
 $('f-must').onsubmit = (e) => {
   e.preventDefault();

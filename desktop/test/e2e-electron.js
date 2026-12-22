@@ -27,7 +27,7 @@ app.whenReady().then(async () => {
   const win = boot({ dataDir: dir, secretBox: box, allowLocal: true, docRoot, pdf: fakePdf });
   const js = (code) => win.webContents.executeJavaScript(code);
   const until = async (cond, label) => { for (let i = 0; i < 50; i++) { if (await js(cond)) return; await wait(100); } throw new Error('รอไม่สำเร็จ: ' + label); };
-  const shot = async (name) => { try { const img = await win.webContents.capturePage(); fs.writeFileSync(path.join(shotDir, name + '.png'), img.toPNG()); } catch (e) { console.log('(จับภาพหน้าจอไม่ได้ในเครื่องนี้: ' + e.message + ')'); } };
+  const shot = async (name) => { await wait(350); try { const img = await win.webContents.capturePage(); fs.writeFileSync(path.join(shotDir, name + '.png'), img.toPNG()); } catch (e) { console.log('(จับภาพหน้าจอไม่ได้ในเครื่องนี้: ' + e.message + ')'); } };
   win.webContents.on('console-message', (_e, lvl, msg) => { if (lvl >= 2) console.log('[หน้าจอ] ' + msg); });
   const fail = []; const ok = (c, msg) => { console.log((c ? 'ok   ' : 'FAIL ') + msg); if (!c) fail.push(msg); };
   try {
@@ -50,6 +50,36 @@ app.whenReady().then(async () => {
     await until("document.getElementById('f-subject') && document.getElementById('f-subject').value.includes('PR00001')", 'ไปขั้นที่ 1');
     ok(await js("!!document.getElementById('ed-steps') && !!document.getElementById('act-save')"), 'เปิดงานในฟอร์ม 5 ขั้นของเว็บได้');
     await wait(500); await shot('d2b-editor');
+    // หน้าจอแบ่งสองฝั่ง + ปุ่มหลักปุ่มเดียว
+    const q = (sel) => js(`(function(){var e=document.querySelector(${JSON.stringify(sel)}); return !!e && e.offsetParent !== null;})()`);
+    const click = (sel) => js(`document.querySelector(${JSON.stringify(sel)}).click()`);
+    const setVal = (id, v) => js(`(function(){var e=document.getElementById('${id}'); e.value=${JSON.stringify(v)}; e.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+    ok(await q('#proc-list .p-card') && await q('#ed-steps'), 'เห็นรายการงานและงานที่เปิดพร้อมกัน');
+    ok(await js("document.querySelector('.p-card.on').dataset.id==='PR00001'"), 'รายการบอกว่ากำลังเปิดงานไหน');
+    ok(await js("document.documentElement.scrollHeight<=innerHeight && document.documentElement.scrollWidth<=innerWidth"), 'ทั้งหน้าไม่ล้นจอ (แต่ละฝั่งเลื่อนเอง)');
+    ok(await js("(function(){var b=document.getElementById('ed-act').getBoundingClientRect(); return b.bottom<=innerHeight+1 && b.top>0;})()"), 'แถบปุ่มล่างอยู่ในจอเสมอ');
+    ok(await js("document.querySelectorAll('#proc-ed .btn.primary').length===1"), 'หน้างานมีปุ่มสีน้ำเงินปุ่มเดียว');
+    ok(!(await q('#ed-void')) && !(await js("!!document.getElementById('ed-log')")), 'ปุ่มยกเลิกงานอยู่ในเมนู และซ่อนประวัติที่โปรแกรมยังทำไม่ได้');
+    await click('#ed-more'); ok(await q('#ed-menu'), 'เมนูเพิ่มเติมเปิดได้'); await shot('ux-menu');
+    await js("document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}))"); ok(!(await q('#ed-menu')), 'กด Esc ปิดเมนู');
+    const keepPlace = await js("document.getElementById('f-project_name').value");
+    await setVal('f-project_name', ''); await wait(450);
+    ok(await js("!!document.getElementById('act-miss') && document.getElementById('act-miss').textContent.includes('(1)')") || (await js("!!document.getElementById('act-next')")), 'ปุ่มหลักตามสถานะข้อมูล');
+    // เปลี่ยนงานทั้งที่ยังไม่บันทึก → ถามก่อน / ออกโดยไม่บันทึกแล้วเปิดกลับมา ต้องได้ค่าเดิม
+    await click('.p-card[data-id="PR00002"]');
+    await until("document.querySelector('.modal') && document.querySelector('.modal').innerText.includes('ยังไม่ได้บันทึก')", 'ถามก่อนเปลี่ยนงาน');
+    ok(await js("document.getElementById('f-project_name') && document.querySelector('.p-card.on').dataset.id==='PR00001'"), 'เปลี่ยนงานตอนยังไม่บันทึก: ถามก่อน งานเดิมยังเปิดอยู่');
+    await js("[...document.querySelectorAll('.modal .btn')].find(b=>b.textContent.includes('ออกโดยไม่บันทึก')).click()");
+    await until("document.querySelector('.p-card.on') && document.querySelector('.p-card.on').dataset.id==='PR00002' && document.getElementById('ed-h').textContent.includes('PR00002')", 'เปลี่ยนไปงานที่สอง');
+    await wait(400); await shot('ux-job2');
+    ok(await js("['act-miss','act-confirm','act-next','act-prev'].some(i=>document.getElementById(i))"), 'งานร่าง: มีปุ่มบอกสิ่งที่ต้องทำต่อ');
+    const missSel = await js("(function(){var b=document.getElementById('act-miss'); if(!b) return ''; b.click(); return 'y';})()");
+    if (missSel) { await wait(300); ok(await js("!!document.activeElement.closest('#ed-body')"), 'ไปช่องที่ยังว่าง: เคอร์เซอร์ไปอยู่ที่ช่องนั้น'); }
+    await click('.p-card[data-id="PR00001"]');
+    await until("document.getElementById('ed-h').textContent.includes('PR00001')", 'กลับมางานแรก');
+    await click('#ed-steps [data-step="1"]'); await wait(400);
+    ok(await js(`document.getElementById('f-project_name').value===${JSON.stringify(keepPlace)}`), 'ออกโดยไม่บันทึก: เปิดกลับมาได้ค่าเดิม ไม่ติดค่าที่ทิ้งไปแล้ว');
+    ok(await js("document.getElementById('act-state').textContent.indexOf('ยังไม่บันทึก')<0"), 'เปิดกลับมาแล้วไม่ขึ้นว่ามีการแก้ไข');
     // D2c + 0.7.2: ออกเอกสารขั้นที่ 1 เบื้องหลัง (กดซ้ำ 2 ครั้งติดกัน → ได้งานเดียว)
     const t0 = Date.now();
     await js("document.getElementById('act-gen').click(); document.getElementById('act-gen') && document.getElementById('act-gen').click();");
@@ -74,15 +104,41 @@ app.whenReady().then(async () => {
     ok(await js("document.querySelector('#notes [data-a=\"up\"]').disabled"), 'ปุ่มส่งขึ้น Drive ขึ้นว่ากำลังส่งและกดซ้ำไม่ได้');
     await until("document.getElementById('notes').innerText.includes('ส่งขึ้น Drive แล้ว 3 ไฟล์')", 'ส่งขึ้น Drive');
     ok((m.st.uploads || []).length === 3 && m.st.uploads.every((x) => /\.pdf$/.test(x.file_name)), 'ส่งชุดเอกสารขึ้น Drive ของงาน (ส่ง PDF 3 ไฟล์ ไม่ซ้ำ)');
-    ok(await js("document.getElementById('page-proc').innerText.includes('ออกล่าสุด') && !!document.querySelector('#ed-side a[href$=\".pdf\"]')"), 'แผงข้างแสดงเอกสารที่ออกล่าสุดพร้อมลิงก์ PDF');
+    ok(await js("document.querySelector('#notes .note').getBoundingClientRect().bottom <= document.getElementById('ed-act').getBoundingClientRect().top"), 'การ์ดมุมจอไม่บังแถบปุ่มล่าง');
+    await click('.p-card[data-id="PR00002"]'); await until("document.getElementById('ed-h').textContent.includes('PR00002')", 'ไปงานอื่นระหว่างการ์ดยังอยู่');
+    ok(await js("window.ProcUI.openJob('PR00001', 1)"), 'กด "ไปที่งาน" ที่การ์ดได้');
+    await until("document.getElementById('ed-h').textContent.includes('PR00001') && !document.getElementById('ed-docs').hidden", 'การ์ดพาไปแท็บเอกสารของงานนั้น');
+    ok(true, 'การ์ดพาไปแท็บเอกสารของงานนั้น');
+    await click('#tab-docs');
+    ok(await js("document.getElementById('page-proc').innerText.includes('ออกล่าสุด') && !!document.querySelector('#ed-docs a[href$=\".pdf\"]')"), 'แท็บเอกสารแสดงเอกสารที่ออกล่าสุดพร้อมลิงก์ PDF');
     await js("document.querySelector('#notes [data-a=\"close\"]').click()");
     ok(await js("!document.querySelector('#notes .note')"), 'กดปิดการ์ดได้');
+    ok(await js("document.querySelectorAll('.doc-row').length===12 && document.getElementById('docs-cnt').textContent==='3/12'"), 'แท็บเอกสารมีครบ 12 แบบ และนับที่ออกแล้ว 3');
+    await shot('ux-docs');
+    await click('#tab-form');
     // แก้ชื่องานแล้วบันทึก (ออนไลน์)
     const typeSubject = (t) => js(`(function(){var e=document.getElementById('f-subject'); e.value=${JSON.stringify(t)}; e.dispatchEvent(new Event('input',{bubbles:true})); e.dispatchEvent(new Event('change',{bubbles:true}));})()`);
     await typeSubject('งานทดสอบ PR00001 แก้จากโปรแกรม');
     await js("document.getElementById('act-save').click()");
     for (let i = 0; i < 50 && m.st.procs.PR00001.proc.subject !== 'งานทดสอบ PR00001 แก้จากโปรแกรม'; i++) await wait(100);
     ok(m.st.procs.PR00001.proc.subject === 'งานทดสอบ PR00001 แก้จากโปรแกรม', 'บันทึกจากโปรแกรมไปถึงเซิร์ฟเวอร์');
+    // กดบันทึกแล้วสลับงานทันที: รอบันทึกเสร็จแล้วไปต่อเอง ไม่ถามและข้อมูลไม่หาย
+    await typeSubject('บันทึกแล้วสลับทันที');
+    await js("document.getElementById('act-save').click(); document.querySelector('.p-card[data-id=\"PR00002\"]').click()");
+    await until("document.getElementById('ed-h').textContent.includes('PR00002')", 'สลับงานหลังบันทึก');
+    ok(m.st.procs.PR00001.proc.subject === 'บันทึกแล้วสลับทันที' && !(await js("!!document.querySelector('.modal')")), 'บันทึกแล้วสลับงานทันที: ข้อมูลถึงเซิร์ฟเวอร์ก่อน ไม่ถามซ้ำ');
+    ok(await js("document.querySelector('.p-card[data-id=\"PR00001\"] .t').textContent==='บันทึกแล้วสลับทันที'"), 'รายการด้านซ้ายเปลี่ยนชื่องานตาม');
+    // จอเล็กสุดที่โปรแกรมยอมให้ย่อ และจอแคบกว่านั้น (ขยายตัวอักษร)
+    win.setSize(960, 600); await wait(300);
+    ok(await js("document.documentElement.scrollWidth<=innerWidth && document.getElementById('ed-act').getBoundingClientRect().bottom<=innerHeight+1"), 'จอเล็กสุด 960×600: ไม่ล้น แถบปุ่มยังเห็น');
+    await shot('ux-small');
+    win.webContents.setZoomFactor(1.25); await wait(300);
+    ok(await q('#ed-back') && !(await q('#proc-list')), 'จอแคบ: เห็นทีละฝั่ง มีปุ่มกลับรายการ'); await shot('ux-narrow');
+    await click('#ed-back'); ok(await q('#proc-list .p-card'), 'จอแคบ: กลับไปรายการได้');
+    win.webContents.setZoomFactor(1); win.setSize(1280, 800); await wait(200);
+    await click('.p-card[data-id="PR00001"]');
+    await until("document.getElementById('ed-h') && document.getElementById('ed-h').textContent.includes('บันทึกแล้วสลับทันที')", 'เปิดงานแรกอีกครั้ง');
+    await click('#ed-steps [data-step="1"]'); await wait(300);
     // ออฟไลน์: บันทึกแล้วเข้าคิว
     m.st.offline = true;
     await typeSubject('แก้ตอนออฟไลน์');
@@ -95,6 +151,20 @@ app.whenReady().then(async () => {
     await until("document.getElementById('pending').classList.contains('hidden')", 'ส่งคิวแล้ว');
     ok(m.st.procs.PR00001.proc.subject === 'แก้ตอนออฟไลน์', 'กลับมาออนไลน์: กดดึงข้อมูลแล้วส่งงานที่ค้างขึ้นเซิร์ฟเวอร์');
     ok(await js("document.getElementById('err').classList.contains('hidden')"), 'ไม่มีข้อผิดพลาดค้างบนจอ');
+    // ยืนยันขั้นที่ 3: ปุ่มหลักบอกว่ากำลังยืนยัน สลับงานไม่ได้ระหว่างนั้น เสร็จแล้วรายการซ้ายเปลี่ยนสถานะ
+    await click('#ed-steps [data-step="3"]'); await wait(200);
+    ok(await js("!!document.getElementById('act-miss')"), 'ขั้น 3 ข้อมูลยังไม่ครบ: ปุ่มหลักพาไปช่องที่ยังว่าง');
+    await click('[data-act=sametor]'); await wait(100);
+    for (const [k, v] of Object.entries({ result_date: '2026-12-22', inspect_order_date: '2026-12-22', announce_date: '2026-12-22', contract_notice_date: '2026-12-22', po_date: '2026-12-23', contract_sign_days: '7', egp_project_no: '69129000001' })) await setVal('f-' + k, v);
+    await wait(450);
+    let left = await js("(document.getElementById('act-miss')||{title:''}).title");
+    if (/วันที่รายงานขอซื้อ/.test(left)) { await click('#ed-steps [data-step="2"]'); await wait(100); await setVal('f-request_date', '2026-12-21'); await click('#ed-steps [data-step="3"]'); await wait(450); left = await js("(document.getElementById('act-miss')||{title:''}).title"); }
+    ok(await js("!!document.getElementById('act-confirm')"), 'กรอกครบ: ปุ่มหลักเปลี่ยนเป็นยืนยันสั่งซื้อ ' + left);
+    await click('#act-confirm');
+    ok(await js("(function(){var b=[...document.querySelectorAll('.modal .btn')].find(x=>x.textContent==='ยืนยัน'); b.click(); return new Promise(r=>setTimeout(()=>{var p=document.querySelector('#act-main button'); document.querySelector('.p-card[data-id=\"PR00002\"]').click(); r(p.disabled && p.textContent.includes('กำลังยืนยัน') || !!document.querySelector('.modal'));},0));})()"), 'กดยืนยันแล้วปุ่มหลักขึ้น "กำลังยืนยัน…" ทันที');
+    await until("document.querySelector('.modal') && document.querySelector('.modal').innerText.includes('ได้เลขคำสั่งผู้ตรวจรับ')", 'ยืนยันขั้น 3');
+    ok(m.st.procs.PR00001.proc.status === 'ordered' && await js("document.querySelector('.p-card.on').dataset.id==='PR00001' && document.querySelector('.p-card.on').innerText.includes('สั่งซื้อแล้ว')"), 'ยืนยันแล้วได้เลข งานเดิมยังเปิดอยู่ และรายการซ้ายเปลี่ยนสถานะ');
+    await js("[...document.querySelectorAll('.modal .btn')].find(b=>b.textContent==='ภายหลัง').click()");
     // อัปเดต: ดาวน์โหลดเบื้องหลัง → เด้งถาม → ไว้ทีหลัง = แถบ "ติดตั้งตอนปิดโปรแกรม"
     win.webContents.send('update', { status: 'downloading', version: '9.9.9', percent: 40, current: '0.6.2' });
     await until("document.getElementById('upd-msg').textContent.includes('เบื้องหลัง')", 'แถบดาวน์โหลดเบื้องหลัง');

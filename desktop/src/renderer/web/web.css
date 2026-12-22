@@ -1,4 +1,4 @@
-/* คัดลอกจากเว็บแอป ระบบจัดซื้อ 0.4.2 (Styles.html + ProcStyles.html) — แก้ที่ต้นฉบับแล้วคัดลอกใหม่ */
+/* มาจากเว็บแอป ระบบจัดซื้อ 0.4.2 (Styles.html + ProcStyles.html) แล้วแก้ในโปรแกรม 0.8.0 (ขั้นตอน แท็บ เมนูเพิ่มเติม เอกสาร) — อย่าคัดลอกจากเว็บมาทับ */
 
   :root {
     --bg: #f5f6f8; --card: #ffffff; --ink: #1d2433; --muted: #667085; --line: #e3e7ee;
@@ -160,21 +160,34 @@
   .banner.warn { background: #fff4e0; color: #7a4600; }
   .banner.bad { background: #fde7e5; color: #8f1d14; }
 
-  .stepper { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; margin: 6px 0 14px; counter-reset: s; }
-  .stepper button { background: none; border: 0; cursor: pointer; font: inherit; padding: 6px 2px; display: flex; flex-direction: column; align-items: center;
-    gap: 4px; color: var(--muted); position: relative; border-radius: 10px; }
+  .stepper { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; margin: 4px 0 8px; }
+  .stepper button { background: none; border: 0; border-top: 4px solid #d5dbe5; cursor: pointer; font: inherit; padding: 6px 2px 4px; display: flex; align-items: center; gap: 6px; color: var(--muted); text-align: left; min-height: 38px; }
   .stepper button:hover { background: #eef3fa; }
-  .stepper .c { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; background: #fff; border: 2px solid #cfd6e1; color: #6b7686; z-index: 1; }
-  .stepper button.done .c { background: var(--ok); border-color: var(--ok); color: #fff; }
-  .stepper button.cur .c { border-color: var(--brand); background: var(--brand); color: #fff; box-shadow: 0 0 0 4px #d7e3f4; }
-  .stepper button.cur { color: var(--ink); font-weight: 700; }
-  .stepper button::after { content: ''; position: absolute; top: 23px; left: calc(50% + 20px); right: calc(-50% + 20px); height: 2px; background: #dfe3ea; }
-  .stepper button:last-child::after { display: none; }
-  .stepper button.done::after { background: var(--ok); }
-  .stepper .l { font-size: 13px; text-align: center; line-height: 1.25; }
+  .stepper button:focus-visible, .ed-tabs button:focus-visible { outline: 3px solid #9cc0ef; outline-offset: 1px; }
+  .stepper .c { font-weight: 700; min-width: 14px; }
+  .stepper button.done { border-color: var(--ok); color: var(--ok); }
+  .stepper button.cur { border-color: var(--brand); color: var(--ink); font-weight: 700; }
+  .stepper .l { font-size: 13.5px; line-height: 1.25; }
 
-  .ed-grid { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 14px; align-items: start; }
-  .side { position: sticky; top: 10px; display: grid; gap: 12px; }
+  /* แท็บ กรอกข้อมูล / เอกสาร */
+  .ed-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 14px; }
+  .ed-tabs button { border: 0; border-bottom: 3px solid transparent; background: none; font: inherit; font-weight: 600; color: var(--muted); padding: 8px 14px; min-height: 42px; cursor: pointer; }
+  .ed-tabs button[aria-selected=true] { color: var(--brand); border-color: var(--brand); }
+  .ed-tabs .cnt { font-size: 12.5px; background: var(--brand-soft); color: var(--brand); border-radius: 99px; padding: 1px 8px; margin-left: 6px; }
+  .docs-all { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; } .docs-all p { margin: 0; }
+  .docs-step > h3 { justify-content: space-between; margin-bottom: 6px; }
+  .doc-row { display: flex; align-items: center; gap: 12px; padding: 9px 0; border-top: 1px solid var(--line); }
+  .doc-row .nm { flex: 1 1 auto; min-width: 0; } .doc-row .lk { display: flex; gap: 6px; flex: none; }
+  .doc-row .lack { color: var(--warn); } .doc-row .lack a { color: var(--bad); } .doc-row .rdy { color: var(--ok); }
+
+  /* เมนู "เพิ่มเติม" */
+  .more { position: relative; }
+  .more-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; min-width: 220px; background: #fff; border: 1px solid #d5dbe5; border-radius: 10px; box-shadow: 0 12px 30px rgba(16, 24, 40, .18); padding: 6px; display: grid; }
+  .more-menu[hidden] { display: none; }
+  .more-menu button, .more-menu a { border: 0; background: none; font: inherit; text-align: left; padding: 9px 12px; border-radius: 7px; cursor: pointer; color: var(--ink); text-decoration: none; }
+  .more-menu button:hover, .more-menu a:hover, .more-menu :focus-visible { background: #eef3fa; outline: none; }
+  .more-menu .danger { color: var(--bad); border-top: 1px solid var(--line); border-radius: 0 0 7px 7px; margin-top: 4px; }
+
   .sec { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin-bottom: 14px; }
   .sec > h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; font-size: 17px; }
   .sec > .hint { color: var(--muted); font-size: 13px; margin: 0 0 12px; }
@@ -236,15 +249,6 @@
 
   .vcard { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: #fafbfc; font-size: 14px; display: grid; gap: 2px; }
 
-  .ready h4 { margin: 0 0 6px; font-size: 15px; }
-  .ready .f { display: flex; justify-content: space-between; gap: 8px; padding: 6px 0; border-bottom: 1px dashed var(--line); font-size: 14px; }
-  .ready .f:last-child { border-bottom: 0; }
-  .ready .ok { color: var(--ok); font-weight: 600; white-space: nowrap; }
-  .ready .no { color: var(--warn); font-weight: 600; white-space: nowrap; }
-  .ready ul { margin: 6px 0 0; padding-left: 18px; font-size: 13px; }
-  .ready li a { color: var(--bad); cursor: pointer; text-decoration: underline; }
-  .ready .doc a { font-size: 12.5px; }
-
   .actbar { position: sticky; bottom: 0; z-index: 20; background: rgba(245, 246, 248, .96); backdrop-filter: blur(4px); border-top: 1px solid var(--line);
     margin: 0 -16px; padding: 10px 16px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
   .actbar .state { flex: 1 1 200px; font-size: 13.5px; color: var(--muted); }
@@ -266,8 +270,6 @@
   .busy-bg .sub { color: var(--muted); font-size: 13px; }
 
   @media (max-width: 900px) {
-    .ed-grid { grid-template-columns: 1fr; }
-    .side { position: static; }
     .item { grid-template-columns: 24px minmax(0, 1fr) minmax(0, 1fr) 32px; }
     .item > .d { grid-column: 2 / 4; }
     .item > .q { grid-column: 2; }
@@ -286,4 +288,4 @@
     .p-card { grid-template-columns: 1fr; }
     .p-card .r { text-align: left; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
   }
-  @media print { .actbar, .side, .stepper, nav, header { display: none !important; } }
+  @media print { .actbar, .ed-tabs, .stepper, nav, header { display: none !important; } }

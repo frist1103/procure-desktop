@@ -9,17 +9,21 @@
 </head>
 <body>
 <div id="busybar" class="busybar" hidden aria-hidden="true"></div>
-<div id="envbar" class="envbar hidden">สนามทดสอบ — ข้อมูลในนี้เป็นข้อมูลทดสอบ</div>
 <header class="shell-top">
-  <div class="brand">📦 ระบบจัดซื้อพัสดุ <span id="ver" class="muted small"></span></div>
+  <div class="brand">📦 ระบบจัดซื้อพัสดุ <span id="ver" class="muted small"></span> <span id="envbar" class="envbar hidden" title="ข้อมูลในนี้เป็นข้อมูลทดสอบ">สนามทดสอบ</span></div>
   <div class="right">
     <span id="net" class="pill">—</span>
     <span id="pending" class="pill warn hidden"></span>
     <span id="lastsync" class="muted small"></span>
     <button id="btn-sync" class="sbtn hidden" title="ดึงข้อมูลล่าสุด (F5)">⟳ ดึงข้อมูล</button>
-    <span id="who" class="small"></span>
-    <button id="btn-settings" class="sbtn">ตั้งค่า</button>
-    <button id="btn-logout" class="sbtn hidden">ออกจากระบบ</button>
+    <div class="umenu">
+      <button id="btn-user" class="sbtn" aria-haspopup="menu" aria-expanded="false"><span id="who">เมนู</span> ▾</button>
+      <div id="user-menu" class="umenu-pop" role="menu" hidden>
+        <button id="btn-settings" role="menuitem">ตั้งค่า</button>
+        <button id="btn-update" role="menuitem">ตรวจหาอัปเดต</button>
+        <button id="btn-logout" role="menuitem" class="hidden">ออกจากระบบ</button>
+      </div>
+    </div>
   </div>
 </header>
 <div id="upd" class="sbanner info hidden"><span id="upd-msg"></span> <button id="upd-btn" class="sbtn primary">อัปเดต</button></div>

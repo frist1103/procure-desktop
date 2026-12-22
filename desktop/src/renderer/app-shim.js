@@ -37,7 +37,8 @@
   }
   // แคชของหน้าเว็บ: ในโปรแกรมข้อมูลอยู่ในฐานข้อมูลในเครื่องแล้ว จึงเก็บในหน่วยความจำพอ
   var mem = {};
-  var idb = { get: function (k) { return Promise.resolve(mem[k]); }, set: function (k, v) { mem[k] = v; return Promise.resolve(); }, del: function (k) { delete mem[k]; return Promise.resolve(); } };
+  // เก็บเป็นข้อความ: ได้สำเนาใหม่ทุกครั้งเหมือน IndexedDB ของเว็บ (ไม่งั้นสิ่งที่แก้แล้วเลือก "ออกโดยไม่บันทึก" จะยังค้างอยู่ตอนเปิดงานเดิมอีกครั้ง)
+  var idb = { get: function (k) { return Promise.resolve(mem[k] === undefined ? undefined : JSON.parse(mem[k])); }, set: function (k, v) { mem[k] = JSON.stringify(v); return Promise.resolve(); }, del: function (k) { delete mem[k]; return Promise.resolve(); } };
   var LOADS = {}, order = [], shownAt = 0, timer = null;
   function render() {
     var keys = order.filter(function (k) { return LOADS[k]; }); var ov = $('load-ov');
@@ -50,6 +51,7 @@
   function loadShow(key, msg, opt) { opt = opt || {}; LOADS[key] = { msg: msg, sub: opt.sub, now: !!opt.now }; order = order.filter(function (k) { return k !== key; }); order.push(key); render(); }
   function loadHide(key) { if (LOADS[key]) { delete LOADS[key]; render(); } }
   function withLoad(key, msg, p, opt) { loadShow(key, msg, opt); return p.then(function (v) { loadHide(key); return v; }, function (e) { loadHide(key); throw e; }); }
-  window.App = { $: $, esc: esc, run: run, busyBar: function (d) { pending += d; bar(); }, toast: toast, rowsOf: rowsOf, has: has, S: S, idb: idb, go: function () {}, loadShow: loadShow, loadHide: loadHide,
+  // split = รายการซ้าย งานขวา · caps = คำสั่งที่โปรแกรมยังทำไม่ได้ (ซ่อนปุ่ม)
+  window.App = { split: true, caps: { log: false, addVendor: false, addDept: false }, $: $, esc: esc, run: run, busyBar: function (d) { pending += d; bar(); }, toast: toast, rowsOf: rowsOf, has: has, S: S, idb: idb, go: function () {}, loadShow: loadShow, loadHide: loadHide,
     withLoad: withLoad, navToken: function () { return 0; }, isCurrent: function () { return true; }, resetCache: function () { mem = {}; } };
 })();

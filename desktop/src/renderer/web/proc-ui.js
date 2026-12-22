@@ -1,4 +1,4 @@
-/* คัดลอกจากเว็บแอป ระบบจัดซื้อ 0.4.2 (ProcUI.html) — แก้ที่ต้นฉบับแล้วคัดลอกใหม่ */
+/* มาจากเว็บแอป ระบบจัดซื้อ 0.4.2 (ProcUI.html) แล้วจัดหน้าจอใหม่ในโปรแกรม 0.8.0 — อย่าคัดลอกไฟล์จากเว็บมาทับ ถ้าจะให้เว็บเหมือนกันให้นำไฟล์นี้ไปใช้ (ไม่ตั้ง App.split = ทีละหน้า) */
 
 /* ProcUI — หน้างานจัดซื้อ (เฟส 2): รายการงาน + ฟอร์ม 5 ขั้น
  * ใช้เครื่องมือจาก Client (window.App) และข้อมูลอ้างอิงที่แคชไว้ในเครื่องสำหรับช่องค้นหา */
@@ -7,6 +7,10 @@
   var A = window.App, $ = A.$, esc = A.esc, run = A.run, toast = A.toast;
   var META = null, LIST = null, LISTFY = '', FILTER = 'active', QUERY = '';
   var E = null; // งานที่เปิดอยู่
+  // หน้าจอแบบรายการซ้าย-งานขวา (โปรแกรม) เปิดด้วย App.split · เว็บไม่ตั้งค่านี้ = ทีละหน้าเหมือนเดิม
+  var SPLIT = !!A.split, OPENING = '', WANT_TAB = '';
+  /** คำสั่งที่เครื่องนี้ยังทำไม่ได้ (App.caps.x === false) → ซ่อนปุ่ม ไม่ให้กดแล้วเจอข้อผิดพลาด */
+  function can(x) { return !(A.caps && A.caps[x] === false); }
 
   // ================================================================ เครื่องมือ
   var MONF = ['มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน', 'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'];
@@ -174,8 +178,10 @@
   function show() {
     var root = $('page-proc');
     if (!root.innerHTML.trim()) root.innerHTML = '<div id="proc-list"></div><div id="proc-ed" hidden></div>';
-    if (E) { $('proc-list').hidden = true; $('proc-ed').hidden = false; return; }
-    $('proc-list').hidden = false; $('proc-ed').hidden = true;
+    root.classList.toggle('split', SPLIT);
+    if (E && !SPLIT) { $('proc-list').hidden = true; $('proc-ed').hidden = false; return; }
+    paneMode(!!E);
+    if (SPLIT && !E) renderBlank();
     LISTFY = LISTFY || String(cfg().fiscal_year_current || '');
     if (LIST && META) { renderList(); refreshList(); return; }
     $('proc-list').innerHTML = '<div class="loading"><div class="spinner"></div><div>กำลังโหลดรายการงาน…</div></div>';
@@ -183,9 +189,18 @@
     (keep() ? Promise.all([idb.get('proc:list'), META ? META : idb.get('proc:meta')]) : Promise.resolve([null, null])).then(function (c) {
       if (!LIST && c[0] && c[0].rows) LIST = c[0];
       if (!META && c[1] && c[1].steps) META = c[1];
-      if (LIST && META && !E) renderList();
+      if (LIST && META && (SPLIT || !E)) renderList();
       refreshList();
     });
+  }
+  /** เลือกว่าเห็นฝั่งไหน: แบบแบ่งสองฝั่งเห็นทั้งคู่ (จอแคบสลับด้วยคลาส has-job) แบบเดิมเห็นทีละหน้า */
+  function paneMode(job) {
+    $('proc-list').hidden = !SPLIT && job; $('proc-ed').hidden = !SPLIT && !job;
+    $('page-proc').classList.toggle('has-job', !!job);
+  }
+  /** ฝั่งขวาตอนยังไม่ได้เลือกงาน */
+  function renderBlank() {
+    $('proc-ed').innerHTML = '<div class="ed-blank"><h2>เลือกงานจากรายการด้านซ้าย</h2><p>ข้อมูลและเอกสารของงานจะเปิดตรงนี้</p></div>';
   }
   /** โหลดรายการจากเซิร์ฟเวอร์ (พร้อมกฎของระบบถ้ายังไม่มี) แล้ววาดใหม่เฉพาะเมื่อข้อมูลเปลี่ยน */
   var listBusy = null;
@@ -200,10 +215,10 @@
       delete d.meta;
       var changed = JSON.stringify(d) !== JSON.stringify(LIST);
       LIST = d; cacheList();
-      if (!E && $('proc-list') && !$('proc-list').hidden && (changed || !shown)) renderList(); else setListNote('');
+      if ((SPLIT || !E) && $('proc-list') && !$('proc-list').hidden && (changed || !shown)) renderList(); else setListNote('');
     }).catch(function (e) {
       listBusy = null; A.loadHide('proc-list');
-      if (!shown && !E) $('proc-list').innerHTML = '<div class="banner bad">' + esc(e.message) + '</div>';
+      if (!shown && (SPLIT || !E)) $('proc-list').innerHTML = '<div class="banner bad">' + esc(e.message) + '</div>';
       else { setListNote('อัปเดตไม่สำเร็จ — แสดงข้อมูลที่เก็บไว้'); toast(e.message, true); }
     });
     return listBusy;
@@ -219,6 +234,7 @@
     LIST.rows = LIST.rows.filter(function (r) { return r.proc_id !== row.proc_id; });
     LIST.rows.unshift(row);
     cacheList();
+    if (SPLIT) renderList();
   }
   var FILTERS = [['active', 'กำลังดำเนินการ'], ['draft', 'ร่าง'], ['done', 'เสร็จแล้ว'], ['void', 'ยกเลิก'], ['all', 'ทั้งหมด']];
   function filterRow(r) {
@@ -228,13 +244,26 @@
     return r.status === FILTER;
   }
   var filterAuto = true;
+  // แบบแบ่งสองฝั่ง: ตัวกรองหลัก 3 ปุ่ม ส่วน "ร่าง" "ยกเลิก" พิมพ์ค้นหาคำนั้นได้ในแท็บทั้งหมด
+  var FILTERS_SPLIT = [['active', 'กำลังทำ'], ['done', 'เสร็จแล้ว'], ['all', 'ทั้งหมด']];
+  function selectedId() { return OPENING || (E && E.data.proc.proc_id) || ''; }
+  function rowSplit(r) {
+    var idx = META.statusOrder.indexOf(r.status), on = r.proc_id === selectedId();
+    return '<button type="button" class="p-card row' + (on ? ' on' : '') + '" data-id="' + esc(r.proc_id) + '"' + (on ? ' aria-current="true"' : '') + '>' +
+      '<span class="t">' + esc(r.subject || '(ยังไม่ได้ตั้งชื่องาน)') + '</span>' +
+      '<span class="m"><span>' + (docNo(r) ? 'เลขที่ ' + esc(docNo(r)) : 'ยังไม่มีเลขที่') + '</span><span>' + (num(r.total_amount) ? money(r.total_amount) + ' ฿' : '') + '</span></span>' +
+      '<span class="m"><span class="ven">' + esc(r.vendor || 'ยังไม่ได้เลือกผู้ขาย') + '</span>' + stChip(r.status) + '</span>' +
+      '<span class="prog" aria-hidden="true"><i style="width:' + (r.status === 'void' ? 0 : (idx + 1) * 20) + '%"></i></span></button>';
+  }
   function renderList() {
     var rows = LIST.rows.filter(function (r) { return !LISTFY || String(r.fiscal_year) === LISTFY || r.status === 'draft'; });
     // เปิดครั้งแรก: ถ้าไม่มีงานที่กำลังดำเนินการ ให้แสดงทั้งหมดแทนหน้าว่าง
     if (filterAuto) { filterAuto = false; if (FILTER === 'active' && rows.length && !rows.filter(filterRow).length) FILTER = 'all'; }
     var q = QUERY.trim().toLowerCase();
-    var shown = rows.filter(filterRow).filter(function (r) {
-      return !q || [r.subject, r.vendor, docNo(r), r.proc_id].join(' ').toLowerCase().indexOf(q) >= 0;
+    var sel = SPLIT ? selectedId() : '';
+    // งานที่เปิดอยู่ยังอยู่ในรายการ แม้สถานะเพิ่งเปลี่ยนจนไม่ตรงตัวกรอง (ไม่ให้หายไปต่อหน้า)
+    var shown = rows.filter(function (r) { return filterRow(r) || (sel && !q && r.proc_id === sel); }).filter(function (r) {
+      return !q || [r.subject, r.vendor, docNo(r), r.proc_id, SPLIT ? META.status[r.status] : ''].join(' ').toLowerCase().indexOf(q) >= 0;
     });
     var fys = {}; LIST.rows.forEach(function (r) { if (r.fiscal_year) fys[r.fiscal_year] = 1; }); fys[cfg().fiscal_year_current] = 1;
     var cnt = function (f) { var keep = FILTER; FILTER = f; var n = rows.filter(filterRow).length; FILTER = keep; return n; };
@@ -244,14 +273,14 @@
       '<select id="p-fy" aria-label="ปีงบประมาณ">' + Object.keys(fys).sort().reverse().map(function (y) {
         return '<option value="' + esc(y) + '"' + (String(y) === LISTFY ? ' selected' : '') + '>ปีงบประมาณ ' + esc(y) + '</option>';
       }).join('') + '</select></div>' +
-      '<div class="p-tools" id="p-filters">' + FILTERS.map(function (f) {
+      '<div class="p-tools' + (SPLIT ? ' seg' : '') + '" id="p-filters">' + (SPLIT ? FILTERS_SPLIT : FILTERS).map(function (f) {
         return '<button class="chipbtn' + (FILTER === f[0] ? ' on' : '') + '" data-f="' + f[0] + '">' + esc(f[1]) + '<span class="cnt">' + cnt(f[0]) + '</span></button>';
       }).join('') + '</div>';
     if (!shown.length) {
       html += '<div class="p-empty"><div class="big">📄</div><p>' + (rows.length ? 'ไม่พบงานที่ตรงกับตัวกรองนี้' : 'ยังไม่มีงานจัดซื้อในปีนี้') + '</p>' +
         (LIST.canCreate ? '<p>กด <b>＋ สร้างงานใหม่</b> เพื่อเริ่มงานแรก ระบบจะพาไปทีละขั้น</p>' : '') + '</div>';
     } else {
-      html += '<div class="p-list">' + shown.map(function (r) {
+      html += '<div class="p-list">' + shown.map(SPLIT ? rowSplit : function (r) {
         var idx = META.statusOrder.indexOf(r.status);
         var dots = '<span class="dots" title="ความคืบหน้า">' + [0, 1, 2, 3, 4].map(function (i) { return '<i class="' + (r.status !== 'void' && i <= idx ? 'on' : '') + '"></i>'; }).join('') + '</span>';
         return '<div class="p-card" tabindex="0" data-id="' + esc(r.proc_id) + '"><div><div>' + stChip(r.status) + ' <span class="m">' +
@@ -262,21 +291,31 @@
       }).join('') + '</div>';
     }
     html += '<div class="p-foot muted small"><span id="p-note">' + (listBusy ? 'กำลังอัปเดต…' : '') + '</span>' +
-      (keep() ? ' <span>ข้อมูลงานถูกเก็บไว้ในเครื่องนี้เพื่อให้เปิดได้เร็ว · <a href="#" id="p-clear">ล้างข้อมูลในเครื่องนี้</a></span>' : '') + '</div>';
+      (keep() && !SPLIT ? ' <span>ข้อมูลงานถูกเก็บไว้ในเครื่องนี้เพื่อให้เปิดได้เร็ว · <a href="#" id="p-clear">ล้างข้อมูลในเครื่องนี้</a></span>' : '') + '</div>';
     var hadFocus = document.activeElement && document.activeElement.id === 'p-q', selS = hadFocus ? document.activeElement.selectionStart : 0;
+    var lp = $('proc-list').querySelector('.p-list'), top0 = lp ? lp.scrollTop : 0;
+    var fc = document.activeElement && document.activeElement.closest && document.activeElement.closest('#proc-list .p-card'), fid = fc ? fc.getAttribute('data-id') : '';
     $('proc-list').innerHTML = html;
+    lp = $('proc-list').querySelector('.p-list'); if (lp) lp.scrollTop = top0;
+    if (fid) { fc = $('proc-list').querySelector('.p-card[data-id="' + fid + '"]'); if (fc) fc.focus({ preventScroll: true }); }
     if (hadFocus) { var qi = $('p-q'); qi.focus(); qi.setSelectionRange(selS, selS); }
     if ($('p-clear')) $('p-clear').onclick = function (e) {
       e.preventDefault();
       clearLocal().then(function () { toast('ล้างข้อมูลงานที่เก็บในเครื่องนี้แล้ว'); });
     };
-    if ($('p-new')) $('p-new').onclick = function () { newJob(); };
+    if ($('p-new')) $('p-new').onclick = function () { if (SPLIT) guard(newJob); else newJob(); };
     var qt; $('p-q').oninput = function () { var v = this.value; clearTimeout(qt); qt = setTimeout(function () { QUERY = v; renderList(); var i = $('p-q'); i.focus(); i.setSelectionRange(v.length, v.length); }, 200); };
     $('p-fy').onchange = function () { LISTFY = this.value; renderList(); };
     $('p-filters').onclick = function (e) { var b = e.target.closest('[data-f]'); if (b) { FILTER = b.getAttribute('data-f'); renderList(); } };
-    var open = function (e) { var c = e.target.closest('.p-card'); if (c) openJob(c.getAttribute('data-id')); };
+    var open = function (e) {
+      var c = e.target.closest('.p-card'); if (!c) return;
+      var id = c.getAttribute('data-id');
+      if (!SPLIT) return openJob(id);
+      if (E && id === E.data.proc.proc_id && !OPENING) { paneMode(true); return; }
+      guard(function () { OPENING = id; renderList(); openJob(id); });
+    };
     $('proc-list').querySelector('.p-list') && ($('proc-list').querySelector('.p-list').onclick = open);
-    $('proc-list').onkeydown = function (e) { if (e.key === 'Enter' && e.target.classList.contains('p-card')) open(e); };
+    $('proc-list').onkeydown = function (e) { if (!SPLIT && e.key === 'Enter' && e.target.classList.contains('p-card')) open(e); };
   }
 
   // ================================================================ งาน: โหลด/สร้าง/แปลงข้อมูล
@@ -437,32 +476,52 @@
             .then(function (v) { if (v) { cur.dirty = false; idb.del('proc:job:' + id); openJob(id, cur.step); } });
         } else {
           var step = cur ? cur.step : stepFor(fresh.data.proc, fresh.data.items, keepStep);
-          var y = window.scrollY;
+          var y = scrollPos();
           E = { data: fresh.data, step: step, base: fresh.rev, dirty: false, changed: {}, docs: fresh.docs, log: null,
             canEdit: fresh.canEdit, canVoid: fresh.canVoid, folderUrl: fresh.folderUrl, isNew: false, ver: 0 };
           renderEditor();
-          if (cur) window.scrollTo(0, y);
+          if (cur) scrollPos(y);
           cacheJob(E);
         }
       });
     }).catch(function (e) {
       busyOff(); toast(e.message, true);
+      if (OPENING && seq === openSeq) { OPENING = ''; WANT_TAB = ''; if (LIST && META) renderList(); }
       if (E && E.stale && seq === openSeq) { E.stale = false; E.canEdit = false; renderEditor(); toast('ตรวจข้อมูลล่าสุดไม่ได้ — แสดงแบบดูอย่างเดียว', true); }
     });
   }
-  function leave() {
-    var go = function () { E = null; show(); };
+  /** ตำแหน่งเลื่อนของฟอร์ม (แบบแบ่งสองฝั่ง ฟอร์มเลื่อนในกรอบของตัวเอง) */
+  function scrollPos(y) {
+    var el = SPLIT ? $('ed-pane') : null;
+    if (y === undefined) return el ? el.scrollTop : window.scrollY;
+    if (el) el.scrollTop = y; else window.scrollTo(0, y);
+  }
+  function leave() { guard(function () { E = null; show(); }); }
+  /** ก่อนทิ้งงานที่เปิดอยู่ (กลับรายการ / เปิดงานอื่น / งานใหม่): ถ้ายังไม่บันทึก ถามก่อน */
+  var guarding = false;
+  function guard(go0) {
+    var go = function () { guarding = false; go0(); };
+    if (guarding) return;
+    if (E && E.busy) { toast(E.busy + ' รอสักครู่'); return; }
+    if (E && E.saving) { // กดบันทึกแล้วสลับงานทันที: รอผลบันทึกก่อน ถ้าไม่สำเร็จจะถาม ข้อมูลไม่หาย
+      var J = E; guarding = true; toast('กำลังบันทึกงานนี้ เสร็จแล้วจะไปต่อให้');
+      J.saving.then(function () { guarding = false; if (E === J) guard(go0); });
+      return;
+    }
     if (E && E.dirty) {
+      guarding = true;
       modal({ title: 'ยังไม่ได้บันทึก', html: '<p>มีการแก้ไขที่ยังไม่บันทึก ต้องการทำอย่างไร?</p>',
         buttons: [{ label: 'กลับไปแก้ต่อ', value: null }, { label: 'ออกโดยไม่บันทึก', value: 'discard', cls: 'danger' }, { label: 'บันทึกแล้วออก', value: 'save', cls: 'primary' }] })
-        .then(function (v) { if (v === 'discard') go(); else if (v === 'save') save().then(function (ok) { if (ok) go(); }); });
+        .then(function (v) { if (v === 'discard') go(); else if (v === 'save') save().then(function (ok) { if (ok) go(); else guarding = false; }); else guarding = false; });
     } else go();
   }
   window.addEventListener('beforeunload', function (e) { if (E && (E.dirty || E.saving)) { e.preventDefault(); e.returnValue = ''; } });
 
   // ================================================================ วาดหน้าแก้ไข
   function renderEditor() {
-    $('proc-list').hidden = true; $('proc-ed').hidden = false;
+    paneMode(true);
+    if (SPLIT) { OPENING = ''; if (LIST && META) renderList(); }
+    E.tab = E.tab || WANT_TAB || 'form'; WANT_TAB = '';
     var P = E.data.proc, ro = !E.canEdit;
     var stIdx = META.statusOrder.indexOf(P.status);
     var html = '<div id="ed-topwrap"></div>';
@@ -474,10 +533,14 @@
       return '<button class="' + (done ? 'done ' : '') + (s.step === E.step ? 'cur' : '') + '" data-step="' + s.step + '" aria-current="' + (s.step === E.step ? 'step' : 'false') +
         '"><span class="c">' + (done ? '✓' : s.step) + '</span><span class="l">' + esc(s.name) + '</span></button>';
     }).join('') + '</div>';
-    html += '<div class="ed-grid"><div id="ed-body"></div><div class="side" id="ed-side"></div></div><div class="actbar" id="ed-act"></div>';
+    html += '<div class="ed-tabs" role="tablist"><button type="button" role="tab" id="tab-form" data-tab="form">กรอกข้อมูล</button>' +
+      '<button type="button" role="tab" id="tab-docs" data-tab="docs">เอกสาร<span class="cnt" id="docs-cnt"></span></button></div>' +
+      '<div class="ed-pane" id="ed-pane"><div id="ed-body" role="tabpanel" aria-labelledby="tab-form"></div><div id="ed-docs" role="tabpanel" aria-labelledby="tab-docs" hidden></div></div>' +
+      '<div class="actbar" id="ed-act"></div>';
     $('proc-ed').innerHTML = html;
     renderTop();
     $('ed-steps').onclick = function (e) { var b = e.target.closest('[data-step]'); if (b) gotoStep(Number(b.getAttribute('data-step'))); };
+    $('proc-ed').querySelector('.ed-tabs').onclick = function (e) { var b = e.target.closest('[data-tab]'); if (b) { setTab(b.getAttribute('data-tab')); scrollPos(SPLIT ? 0 : scrollPos()); } };
     renderStep();
   }
   /** ส่วนหัวของงาน (ชื่อ สถานะ เลขที่ ปุ่ม) — วาดใหม่ได้โดยไม่กระทบช่องที่กำลังกรอก */
@@ -488,20 +551,41 @@
       esc(P.subject || 'งานจัดซื้อใหม่') + '</h2><div class="m">' + stChip(P.status) + ' ' +
       (docNo(P) ? 'เลขที่ <b>' + esc(docNo(P)) + '</b>' : (E.isNew ? 'ยังไม่ได้บันทึก' : 'รหัสงาน ' + esc(P.proc_id) + ' · เลขที่จะออกเมื่อยืนยันขอซื้อ')) +
       (P.inspect_order_no ? ' · คำสั่งตรวจรับ พ ' + esc(P.inspect_order_no) : '') + '</div></div>' +
-      (E.folderUrl ? '<a class="btn small" target="_blank" href="' + esc(E.folderUrl) + '">📁 โฟลเดอร์เอกสาร</a>' : '') +
-      (!E.isNew && canWrite() && !ro ? '<button class="btn small" id="ed-copy">คัดลอกจากงานเดิม</button>' : (E.isNew ? '<button class="btn small" id="ed-copy">คัดลอกจากงานเดิม</button>' : '')) +
-      (!E.isNew ? '<button class="btn small" id="ed-log">ประวัติ</button>' : '') +
-      (E.canVoid ? '<button class="btn small danger" id="ed-void">ยกเลิกงาน</button>' : '') + '</div>';
+      moreMenu(ro) + '</div>';
     $('ed-back').onclick = leave;
-    if ($('ed-copy')) $('ed-copy').onclick = copyFromJob;
-    if ($('ed-log')) $('ed-log').onclick = showLog;
-    if ($('ed-void')) $('ed-void').onclick = voidJob;
+    if ($('ed-more')) $('ed-more').onclick = function () { toggleMore(); };
+    if ($('ed-copy')) $('ed-copy').onclick = function () { toggleMore(false); copyFromJob(); };
+    if ($('ed-log')) $('ed-log').onclick = function () { toggleMore(false); showLog(); };
+    if ($('ed-void')) $('ed-void').onclick = function () { toggleMore(false); voidJob(); };
+  }
+  /** ปุ่มที่ใช้นาน ๆ ครั้งรวมในเมนูเดียว · คำสั่งยกเลิกงานแยกไว้ล่างสุด */
+  function moreMenu(ro) {
+    var it = [];
+    if (E.isNew || (canWrite() && !ro)) it.push('<button type="button" role="menuitem" id="ed-copy">คัดลอกจากงานเดิม</button>');
+    if (E.folderUrl) it.push('<a role="menuitem" id="ed-folder" target="_blank" href="' + esc(E.folderUrl) + '">เปิดโฟลเดอร์เอกสาร</a>');
+    if (!E.isNew && can('log')) it.push('<button type="button" role="menuitem" id="ed-log">ประวัติของงานนี้</button>');
+    if (E.canVoid) it.push('<button type="button" role="menuitem" class="danger" id="ed-void">ยกเลิกงานนี้…</button>');
+    return it.length ? '<div class="more"><button type="button" class="btn small" id="ed-more" aria-haspopup="menu" aria-expanded="false">⋯ เพิ่มเติม</button><div class="more-menu" id="ed-menu" role="menu" hidden>' + it.join('') + '</div></div>' : '';
+  }
+  function toggleMore(on) {
+    var m = $('ed-menu'); if (!m) return;
+    m.hidden = on === undefined ? !m.hidden : !on;
+    $('ed-more').setAttribute('aria-expanded', String(!m.hidden));
+    if (!m.hidden) m.querySelector('[role=menuitem]').focus();
+  }
+  document.addEventListener('click', function (e) { if ($('ed-menu') && !$('ed-menu').hidden && (!e.target.closest('.more') || e.target.closest('#ed-folder'))) toggleMore(false); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && $('ed-menu') && !$('ed-menu').hidden) { toggleMore(false); $('ed-more').focus(); } });
+  function setTab(t) {
+    E.tab = t;
+    $('ed-body').hidden = t !== 'form'; $('ed-docs').hidden = t !== 'docs';
+    ['form', 'docs'].forEach(function (k) { $('tab-' + k).setAttribute('aria-selected', String(k === t)); });
+    renderSide();
   }
   function gotoStep(n) {
-    E.step = n;
+    E.step = n; E.tab = 'form';
     Array.prototype.forEach.call($('ed-steps').querySelectorAll('button'), function (b) { b.classList.toggle('cur', Number(b.getAttribute('data-step')) === n); });
     renderStep();
-    window.scrollTo({ top: $('proc-ed').offsetTop - 10, behavior: 'smooth' });
+    if (SPLIT) scrollPos(0); else window.scrollTo({ top: $('proc-ed').offsetTop - 10, behavior: 'smooth' });
   }
 
   // ---------- ตัวช่วยสร้างช่องกรอก ----------
@@ -575,8 +659,8 @@
     Array.prototype.forEach.call($('ed-body').querySelectorAll('textarea'), autoGrow);
     bindStep();
     refreshComputed();
-    renderSide();
     renderAct();
+    setTab(E.tab);
   }
 
   // ---------- คำนำหน้าที่ซ้ำกับเอกสาร ("ซื้อ…", "โครงการ…") ----------
@@ -593,7 +677,7 @@
   function deptKnown(name) { name = String(name || '').trim(); return !name || ref('departments').some(function (d) { return d.dept_name === name; }); }
   function unregBox(k) { return '<div class="unreg" data-unreg="' + k + '"' + (deptKnown(val(k)) ? ' hidden' : '') + '>' + unregHtml(k) + '</div>'; }
   function unregHtml(k) {
-    return '<span>ยังไม่มีในทะเบียนหน่วยงาน</span>' + (E.canEdit ? '<button type="button" data-act="adddept" data-k="' + k + '">＋ เพิ่มเข้าทะเบียน</button>' : '');
+    return '<span>ยังไม่มีในทะเบียนหน่วยงาน</span>' + (E.canEdit && can('addDept') ? '<button type="button" data-act="adddept" data-k="' + k + '">＋ เพิ่มเข้าทะเบียน</button>' : '');
   }
   function updateUnreg(k) { var el = $('ed-body').querySelector('[data-unreg="' + k + '"]'); if (el) el.hidden = deptKnown(val(k)); }
   function addDeptForm(k) {
@@ -639,7 +723,7 @@
         fDate('tor_order_date', 'วันที่ลงคำสั่ง TOR') + '</div>' +
         (E.canEdit ? '<div style="margin-top:10px"><button class="btn small" data-act="redate">↻ เสนอวันที่ทุกขั้นใหม่จากวันที่บันทึก</button></div>' : '')) +
       sec('👥 ผู้กำหนดขอบเขตของงาน (TOR) และราคาอ้างอิง', 'พิมพ์ชื่อหรือนามสกุล 2–3 ตัวอักษร แล้วเลือกจากรายการ ตำแหน่งจะดึงจากทะเบียนบุคลากร', slots('TOR', TOR_ROLES), 'sec-tor3') +
-      sec('📄 ข้อความใน TOR', 'กด "คัดลอกจากงานเดิม" ด้านบน เพื่อดึงข้อความจากงานที่คล้ายกันมาแก้ได้',
+      sec('📄 ข้อความใน TOR', 'กด "เพิ่มเติม" ด้านบน แล้วเลือก "คัดลอกจากงานเดิม" เพื่อดึงข้อความจากงานที่คล้ายกันมาแก้ได้',
         '<div class="fld wide" id="sec-bg"><span class="lb">1. ความเป็นมา' + (REQ['@bg'] ? '<span class="req">*</span>' : '') + '</span>' + plist('background', 'ย่อหน้า', 'ย่อหน้าความเป็นมา', 4) + '</div>' +
         '<div class="fld wide" id="sec-obj" style="margin-top:14px"><span class="lb">2. วัตถุประสงค์' + (REQ['@obj'] ? '<span class="req">*</span>' : '') + '</span>' + plist('objective', 'ข้อ', 'เพื่อ…', 2) + '</div>' +
         '<div class="fg" style="margin-top:14px"><div class="fld wide"><label for="f-spec_title">หัวข้อรายละเอียดงาน (หน้าแนบท้าย TOR)</label><span class="help">เว้นว่างได้ — ระบบใช้ชื่องาน</span>' +
@@ -680,7 +764,8 @@
       (v ? '<div class="vcard" style="margin-top:10px"><b>' + esc(v.vendor_name) + (v.branch ? ' สาขา ' + esc(v.branch) : '') + '</b><span>' +
         esc([v.address, v.subdistrict ? 'ตำบล' + v.subdistrict : '', v.district ? 'อำเภอ' + v.district : '', v.province ? 'จังหวัด' + v.province : '', v.postcode].filter(String).join(' ') || 'ยังไม่มีที่อยู่') +
         '</span><span class="muted">โทร ' + esc(v.phone || '-') + ' · เลขผู้เสียภาษี ' + esc(v.tax_id || '-') + '</span></div>' : '') +
-      (E.canEdit ? '<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn small" data-act="newvendor">＋ เพิ่มผู้ขายรายใหม่</button>' +
+      (E.canEdit && !can('addVendor') ? '<p class="muted small" style="margin:8px 0 0">ผู้ขายรายใหม่หรือแก้ที่อยู่ผู้ขาย: ทำในเว็บก่อน แล้วกด "ดึงข้อมูล" ในโปรแกรม</p>' : '') +
+      (E.canEdit && can('addVendor') ? '<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn small" data-act="newvendor">＋ เพิ่มผู้ขายรายใหม่</button>' +
         (v ? '<button class="btn small" data-act="editvendor">แก้ไขข้อมูลผู้ขาย</button>' : '') + '</div>' : '') +
       '<div class="fg" style="margin-top:12px"><div class="fld"><label for="f-q-off">ราคาที่เสนอ (บาท)</label><span class="help">เว้นว่าง = เท่ากับยอดรวม</span><input class="p-in num" id="f-q-off" data-q="offered_price" inputmode="decimal" placeholder="' + money(total) + '" value="' + esc(E.data.quote.offered_price) + '"' + dis() + '></div>' +
       '<div class="fld"><label for="f-q-agr">ราคาที่ตกลงซื้อ (บาท)</label><span class="help">เว้นว่าง = เท่ากับยอดรวม</span><input class="p-in num" id="f-q-agr" data-q="agreed_price" inputmode="decimal" placeholder="' + money(total) + '" value="' + esc(E.data.quote.agreed_price) + '"' + dis() + '></div></div>';
@@ -825,10 +910,10 @@
     var vf = $('f-vendor');
     if (vf) combo(vf, { source: function () { return ref('vendors'); }, text: function (v) { return v.vendor_name + (v.branch ? ' สาขา ' + v.branch : ''); },
       sub: function (v) { return [v.vendor_id, v.province, v.tax_id].filter(String).join(' · '); },
-      onPick: function (v) { E.data.vendor = v; setP('vendor_id', v.vendor_id); renderStep(); }, empty: 'ไม่พบ — กด "เพิ่มผู้ขายรายใหม่"' });
+      onPick: function (v) { E.data.vendor = v; setP('vendor_id', v.vendor_id); renderStep(); }, empty: can('addVendor') ? 'ไม่พบ — กด "เพิ่มผู้ขายรายใหม่"' : 'ไม่พบ — เพิ่มผู้ขายในเว็บก่อน' });
   }
   function setP(k, v) { if (E.data.proc[k] !== v) { E.data.proc[k] = v; markDirty(k); } }
-  function markDirty(what) { E.dirty = true; E.changed[what] = 1; E.ver = (E.ver || 0) + 1; renderActState(); }
+  function markDirty(what) { E.dirty = true; E.changed[what] = 1; E.ver = (E.ver || 0) + 1; renderActState(); clearTimeout(sideTimer); sideTimer = setTimeout(renderSide, 300); }
 
   var sideTimer;
   function onInput(e) {
@@ -906,31 +991,46 @@
     var th = body.querySelector('[data-thd="issue_date"]'); if (th) th.textContent = thDate(val('issue_date'), true);
   }
 
-  // ---------- แถบข้าง: ความพร้อมเอกสาร ----------
+  // ---------- แท็บเอกสาร: ทุกแบบของงานนี้ เรียงตามขั้น ----------
+  var AUTO_NO = { '@proc_no': 'ได้เลขที่ขอซื้อเมื่อกด "ยืนยันขอซื้อ"', '@inspect_no': 'ได้เลขคำสั่งตรวจรับเมื่อกด "ยืนยันสั่งซื้อ"' };
+  function formName(f) { return (A.rowsOf(A.S.ref.forms).filter(function (x) { return x.form_key === f; })[0] || {}).form_name || f; }
+  function docRow(f) {
+    var all = missing([f]), d = E.docs[f];
+    var m = all.filter(function (x) { return !AUTO_NO[x.key]; }), wait = all.filter(function (x) { return AUTO_NO[x.key]; });
+    return '<div class="doc-row" data-form="' + f + '"><div class="nm"><b>' + esc(formName(f)) + '</b>' + (formName(f) === f ? '' : ' <span class="muted small">' + f + '</span>') +
+      (d ? '<div class="muted small">ออกล่าสุด ' + esc(String(d.created_at).slice(0, 16)) + '</div>' : '') +
+      (m.length ? '<div class="small lack">ยังขาด ' + m.map(function (x) { return '<a href="#" data-goto="' + esc(x.key) + '" data-step="' + x.step + '">' + esc(x.label) + '</a>'; }).join(', ') + '</div>'
+        : (wait.length ? '<div class="muted small">' + esc(wait.map(function (x) { return AUTO_NO[x.key]; }).join(' · ')) + '</div>' : (d ? '' : '<div class="small rdy">✓ พร้อมออก</div>'))) + '</div>' +
+      (d ? '<div class="lk"><a class="btn small" target="_blank" href="' + esc(d.url || ('https://drive.google.com/file/d/' + d.file_id + '/view')) + '">เปิดไฟล์</a>' +
+        (d.pdf_url ? '<a class="btn small" target="_blank" href="' + esc(d.pdf_url) + '">PDF</a>' : '') + '</div>' : '') + '</div>';
+  }
+  function genBtn(which, attr, label) {
+    var on = GEN[genKey(E.data.proc.proc_id, which)];
+    return '<button type="button" class="btn small" ' + attr + (on || E.isNew ? ' disabled' : '') + (E.isNew ? ' title="บันทึกก่อน"' : '') + '>' + (on ? 'กำลังทำเอกสาร…' : label) + '</button>';
+  }
   function renderSide() {
-    if (!E || !$('ed-side')) return;
-    var s = stepDef(E.step);
-    var AUTO = { '@proc_no': 'ได้เลขที่ขอซื้อเมื่อกด "ยืนยันขอซื้อ"', '@inspect_no': 'ได้เลขคำสั่งตรวจรับเมื่อกด "ยืนยันสั่งซื้อ"' };
-    var html = '<div class="sec ready" style="margin:0"><h4>เอกสารขั้นนี้</h4>' + s.forms.map(function (f) {
-      var all = missing([f]);
-      var m = all.filter(function (x) { return !AUTO[x.key]; }), wait = all.filter(function (x) { return AUTO[x.key]; });
-      var d = E.docs[f];
-      var name = (A.rowsOf(A.S.ref.forms).filter(function (x) { return x.form_key === f; })[0] || {}).form_name || f;
-      return '<div><div class="f"><span><b>' + f + '</b> ' + esc(name) + '</span>' + (m.length ? '<span class="no">ขาด ' + m.length + '</span>' : (wait.length ? '<span class="muted small">รอเลขที่</span>' : '<span class="ok">✓ พร้อม</span>')) + '</div>' +
-        (m.length ? '<ul>' + m.map(function (x) { return '<li><a data-goto="' + esc(x.key) + '" data-step="' + x.step + '">' + esc(x.label) + (x.step !== E.step ? ' (ขั้นที่ ' + x.step + ')' : '') + '</a></li>'; }).join('') + '</ul>' : '') +
-        (wait.length ? '<div class="muted small">ⓘ ' + esc(wait.map(function (x) { return AUTO[x.key]; }).join(' · ')) + '</div>' : '') +
-        (d ? '<div class="doc muted small">ออกล่าสุด ' + esc(String(d.created_at).slice(0, 16)) + ' · <a target="_blank" href="' + esc(d.url || ('https://drive.google.com/file/d/' + d.file_id + '/view')) + '">เปิดไฟล์</a>' + (d.pdf_url ? ' · <a target="_blank" href="' + esc(d.pdf_url) + '">PDF</a>' : '') + '</div>' : '') + '</div>';
-    }).join('') + '</div>';
-    html += '<div class="sec" style="margin:0"><h4 style="margin:0 0 6px">ทั้งชุด</h4><p class="muted small" style="margin:0 0 8px">ออกเอกสารทุกแบบที่ข้อมูลครบ พร้อมไฟล์ "ชุดรวม" สำหรับพิมพ์ทีเดียว</p>' +
-      (canWrite() && E.data.proc.status !== 'void' ? (GEN[genKey(E.data.proc.proc_id, 'all')] ? '<button class="btn small" id="gen-all" disabled>⏳ กำลังรวมเล่ม…</button>'
-        : '<button class="btn small" id="gen-all"' + (E.isNew ? ' disabled title="บันทึกก่อน"' : '') + '>📚 รวมเล่มทั้งชุด</button>') : '') +
-      '<p class="muted small" style="margin:8px 0 0">ได้ไฟล์ Word ก่อน แล้วโปรแกรมทำ PDF ต่อเบื้องหลัง เสร็จแล้วแจ้งที่มุมขวาล่าง</p></div>';
-    $('ed-side').innerHTML = html;
-    $('ed-side').onclick = function (e) {
-      var a = e.target.closest('[data-goto]');
-      if (a) { var st = Number(a.getAttribute('data-step')); if (st !== E.step) gotoStep(st); setTimeout(function () { focusField(a.getAttribute('data-goto')); }, 60); }
-      if (e.target.id === 'gen-all') generate('all');
+    if (!E || !$('ed-docs')) return;
+    var forms = PROC_ALL_FORMS();
+    $('docs-cnt').textContent = forms.filter(function (f) { return E.docs[f]; }).length + '/' + forms.length;
+    renderPrimary();
+    if (E.tab !== 'docs') return; // วาดรายละเอียดเฉพาะตอนเปิดดู
+    var make = canWrite() && E.data.proc.status !== 'void';
+    $('ed-docs').innerHTML = '<section class="sec docs-all"><div><h3>รวมเล่มทั้งชุด</h3><p class="muted small">ออกทุกแบบที่ข้อมูลครบ พร้อมไฟล์ชุดรวมสำหรับพิมพ์ทีเดียว</p></div>' +
+      (make ? genBtn('all', 'id="gen-all"', 'รวมเล่มทั้งชุด') : '') + '</section>' +
+      META.steps.map(function (s) {
+        return '<section class="sec docs-step"><h3><span>' + s.step + '. ' + esc(s.name) + '</span>' +
+          (make ? genBtn(s.step, 'data-gen="' + s.step + '"', 'ออกเอกสารขั้นนี้') : '') + '</h3>' + s.forms.map(docRow).join('') + '</section>';
+      }).join('');
+    $('ed-docs').onclick = function (e) {
+      var a = e.target.closest('[data-goto]'), g = e.target.closest('[data-gen]');
+      if (a) { e.preventDefault(); jumpTo(a.getAttribute('data-goto'), Number(a.getAttribute('data-step'))); }
+      else if (g) generate(Number(g.getAttribute('data-gen')));
+      else if (e.target.id === 'gen-all') generate('all');
     };
+  }
+  function jumpTo(key, step) {
+    if (step !== E.step) gotoStep(step); else setTab('form');
+    setTimeout(function () { focusField(key); }, 60);
   }
   function focusField(key) {
     var map = { '@tor3': 'sec-tor3', '@ic3': 'sec-ic3', '@items': 'sec-items-wrap', '@vendor': 'sec-vendor', '@bg': 'sec-bg', '@obj': 'sec-obj', '@spec': 'sec-spec' };
@@ -944,26 +1044,48 @@
   // ---------- แถบปุ่มด้านล่าง ----------
   var CONFIRM_LABEL = { 2: 'ยืนยันขอซื้อ (ออกเลขที่)', 3: 'ยืนยันสั่งซื้อ (ออกเลขคำสั่งตรวจรับ)', 4: 'ยืนยันตรวจรับแล้ว', 5: 'ยืนยันเบิกแล้ว' };
   function renderAct() {
-    var s = stepDef(E.step), P = E.data.proc;
-    var stIdx = META.statusOrder.indexOf(P.status);
-    var confirmed = s.confirmTo && META.statusOrder.indexOf(s.confirmTo) <= stIdx;
-    var prevOk = !s.confirmTo || META.statusOrder.indexOf(s.confirmTo) - stIdx <= 1;
+    var P = E.data.proc;
     var wait = E.stale ? ' disabled title="กำลังตรวจข้อมูลล่าสุด…"' : '';
     var html = '<div class="state" id="act-state"></div>';
-    if (E.canEdit) html += '<button class="btn" id="act-save"' + wait + '>💾 บันทึกร่าง</button>';
-    if (canWrite() && P.status !== 'void') html += GEN[genKey(P.proc_id, E.step)] ? '<button class="btn" id="act-gen" disabled>⏳ กำลังทำเอกสาร…</button>'
-      : '<button class="btn" id="act-gen"' + (E.isNew ? ' disabled title="บันทึกก่อน"' : wait) + '>📄 ออกเอกสารขั้นนี้</button>';
-    if (E.canEdit && s.confirmTo && P.status !== 'void') {
-      html += confirmed ? '<button class="btn" disabled>✓ ยืนยันแล้ว</button>'
-        : '<button class="btn primary" id="act-confirm"' + (prevOk ? wait : ' disabled title="ยืนยันขั้นก่อนหน้าก่อน"') + '>' + CONFIRM_LABEL[s.step] + '</button>';
-    }
-    if (E.step < 5) html += '<button class="btn ' + (!s.confirmTo || confirmed ? 'primary' : '') + '" id="act-next">ถัดไป: ' + esc(stepDef(E.step + 1).name) + ' →</button>';
+    if (E.canEdit) html += '<button class="btn" id="act-save"' + wait + '>บันทึกร่าง</button>';
+    if (canWrite() && P.status !== 'void') html += GEN[genKey(P.proc_id, E.step)] ? '<button class="btn" id="act-gen" disabled>กำลังทำเอกสาร…</button>'
+      : '<button class="btn" id="act-gen"' + (E.isNew ? ' disabled title="บันทึกก่อน"' : wait) + '>ออกเอกสารขั้นนี้</button>';
+    html += '<span id="act-main"></span>';
     $('ed-act').innerHTML = html;
     renderActState();
     if ($('act-save')) $('act-save').onclick = function () { save(); };
     if ($('act-gen')) $('act-gen').onclick = function () { generate(E.step); };
-    if ($('act-confirm')) $('act-confirm').onclick = confirmStep;
-    if ($('act-next')) $('act-next').onclick = function () { gotoStep(E.step + 1); };
+    renderPrimary();
+  }
+  /** ปุ่มสีน้ำเงินมีปุ่มเดียวเสมอ อยู่ที่เดิม และบอกสิ่งที่ต้องทำต่อ */
+  function nextAction() {
+    var s = stepDef(E.step), P = E.data.proc, so = META.statusOrder, stIdx = so.indexOf(P.status);
+    if (E.tab === 'docs') return { id: 'act-form', label: 'กลับไปกรอกข้อมูล', go: function () { setTab('form'); } };
+    if (P.status !== 'void' && E.canEdit) {
+      var confirmed = s.confirmTo ? so.indexOf(s.confirmTo) <= stIdx : stIdx >= 1;
+      if (!confirmed) {
+        if (s.confirmTo && so.indexOf(s.confirmTo) - stIdx > 1) {
+          var todo = META.steps.filter(function (x) { return x.confirmTo && so.indexOf(x.confirmTo) === stIdx + 1; })[0];
+          return { id: 'act-prev', label: 'ไปขั้นที่ต้องยืนยันก่อน: ' + todo.name, go: function () { gotoStep(todo.step); } };
+        }
+        var own = s.confirmTo === 'requested' ? '@proc_no' : (s.confirmTo === 'ordered' ? '@inspect_no' : '');
+        var m = missing(s.forms).filter(function (x) { return x.key !== own; });
+        if (m.length) return { id: 'act-miss', label: 'ไปช่องที่ยังว่าง (' + m.length + ')', title: m.map(function (x) { return x.label; }).join(', '), go: function () { jumpTo(m[0].key, m[0].step); } };
+        if (s.confirmTo) return { id: 'act-confirm', label: CONFIRM_LABEL[s.step], go: confirmStep, wait: true };
+      }
+    }
+    if (E.step < META.steps.length) return { id: 'act-next', label: 'ถัดไป: ' + stepDef(E.step + 1).name + ' →', go: function () { gotoStep(E.step + 1); } };
+    return { id: 'act-docs', label: 'ดูเอกสารทั้งหมด', go: function () { setTab('docs'); } };
+  }
+  function setBusy(J, msg) { J.busy = msg; if (J === E) { renderPrimary(); if ($('ed-void')) $('ed-void').disabled = !!msg; } }
+  function renderPrimary() {
+    var w = $('act-main'); if (!w || !E) return;
+    if ($('act-gen')) $('act-gen').style.display = E.tab === 'docs' ? 'none' : ''; // แท็บเอกสารมีปุ่มออกของแต่ละขั้นอยู่แล้ว
+    var a = E.busy ? { id: 'act-busy', label: E.busy, off: true } : nextAction(), old = w.firstChild;
+    var off = a.off || (a.wait && E.stale);
+    if (old && old.id === a.id && old.textContent === a.label && old.disabled === !!off) { old.title = a.title || ''; old.onclick = a.go; return; } // ไม่วาดซ้ำ ปุ่มไม่หลุดโฟกัส
+    w.innerHTML = '<button type="button" class="btn primary" id="' + a.id + '" title="' + esc(a.title || (off && !a.off ? 'กำลังตรวจข้อมูลล่าสุด…' : '')) + '"' + (off ? ' disabled' : '') + '>' + esc(a.label) + '</button>';
+    w.firstChild.onclick = a.go;
   }
   function renderActState() {
     var el = $('act-state'); if (!el) return;
@@ -1061,14 +1183,14 @@
     }
     modal({ title: CONFIRM_LABEL[E.step] + '?', html: '<p>' + CONFIRM_TEXT[E.step] + '</p><p class="muted small">ระบบจะบันทึกข้อมูลก่อน แล้วจึงยืนยัน</p>',
       buttons: [{ label: 'ยกเลิก', value: false }, { label: 'ยืนยัน', value: true, cls: 'primary' }] }).then(function (ok) {
-      if (!ok) return;
-      var J = E;
+      if (!ok || E.busy) return;
+      var J = E; setBusy(J, 'กำลังยืนยัน…');
       var doConfirm = function () {
         busyOn('กำลังบันทึกและยืนยัน…');
         return run('apiProcConfirm', toPayload(), J.step);
       };
       (J.saving ? J.saving.then(doConfirm) : doConfirm()).then(function (res) {
-        busyOff(); applySaved(J, res.proc);
+        busyOff(); J.busy = ''; applySaved(J, res.proc);
         var proc = res.proc;
         if (!res.confirmed) {
           renderEditor();
@@ -1077,7 +1199,7 @@
         var msg = E.step === 2 ? 'ได้เลขที่ขอซื้อ ' + docNo(proc) : (E.step === 3 ? 'ได้เลขคำสั่งผู้ตรวจรับ พ ' + proc.inspect_order_no : 'ยืนยันแล้ว');
         renderEditor();
         return modal({ title: '✓ ' + msg, html: '<p>ต้องการออกเอกสารของขั้นนี้เลยไหม?</p>', buttons: [{ label: 'ภายหลัง', value: false }, { label: '📄 ออกเอกสารเลย', value: true, cls: 'primary' }] });
-      }).then(function (go) { if (go) generate(E.step); }).catch(function (e) { busyOff(); toast(e.message, true); });
+      }).then(function (go) { if (go) generate(E.step); }).catch(function (e) { busyOff(); setBusy(J, ''); toast(e.message, true); });
     });
   }
   // ออกเอกสารเบื้องหลัง (โปรแกรม): กดแล้วใช้งานต่อได้ทันที ผลแจ้งที่การ์ดมุมขวาล่าง (app.js) — ปุ่มขึ้น "กำลังทำ…" และกันกดซ้ำ
@@ -1115,11 +1237,12 @@
     if (folderUrl) E.folderUrl = folderUrl;
     renderTop(); renderSide(); cacheJob(E);
   }
-  /** ไปที่งาน (จากการ์ดแจ้งเตือน) — ถ้ากำลังแก้งานอื่นค้างไว้ ให้บันทึกก่อน */
+  /** ไปที่งาน (จากการ์ดแจ้งเตือน) → เปิดแท็บเอกสารของงานนั้น · ถ้าแก้งานอื่นค้างไว้จะถามก่อน (คืน false = การ์ดยังอยู่) */
   function openFromOutside(id, step) {
-    if (E && E.data && E.data.proc.proc_id === id) { if (step && step !== E.step) gotoStep(step); return true; }
-    if (E && (E.dirty || E.saving)) { toast('มีงานที่แก้แล้วยังไม่ได้บันทึก — กดบันทึกก่อน แล้วค่อยไปที่งานอื่น', true); return false; }
-    openJob(id, step || undefined); return true;
+    if (E && E.data && E.data.proc.proc_id === id) { if (step && step !== E.step) gotoStep(step); setTab('docs'); return true; }
+    var clean = !(E && (E.dirty || E.saving || E.busy));
+    guard(function () { OPENING = id; WANT_TAB = 'docs'; if (SPLIT && LIST && META) renderList(); openJob(id, step || undefined); });
+    return clean;
   }
 
   // ================================================================ ผู้ขาย / คัดลอก / ประวัติ / ยกเลิก
