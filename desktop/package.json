@@ -1,0 +1,38 @@
+{
+  "name": "procure-desktop",
+  "productName": "ระบบจัดซื้อพัสดุ",
+  "version": "0.5.0-d2a",
+  "description": "โปรแกรมระบบจัดซื้อพัสดุและครุภัณฑ์ (Windows) — ต่อกับลิงก์ประตู Apps Script",
+  "main": "src/main/main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.js",
+    "dist": "electron-builder --win nsis --x64"
+  },
+  "dependencies": {
+    "sql.js": "1.13.0"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "th.procure.desktop",
+    "productName": "ระบบจัดซื้อพัสดุ",
+    "files": [
+      "src/**",
+      "node_modules/sql.js/dist/sql-wasm.js",
+      "node_modules/sql.js/dist/sql-wasm.wasm",
+      "package.json"
+    ],
+    "win": {
+      "target": "nsis"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true
+    }
+  }
+}

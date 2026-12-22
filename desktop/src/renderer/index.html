@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:">
+<title>ระบบจัดซื้อพัสดุ</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="envbar" class="envbar hidden">สนามทดสอบ — ข้อมูลในนี้เป็นข้อมูลทดสอบ</div>
+<header class="top">
+  <div class="brand">📦 ระบบจัดซื้อพัสดุ <span id="ver" class="muted small"></span></div>
+  <div class="right">
+    <span id="net" class="pill">—</span>
+    <span id="lastsync" class="muted small"></span>
+    <button id="btn-sync" class="ghost hidden" title="ดึงข้อมูลล่าสุด">⟳ ดึงข้อมูล</button>
+    <span id="who" class="small"></span>
+    <button id="btn-settings" class="ghost">ตั้งค่า</button>
+    <button id="btn-logout" class="ghost hidden">ออกจากระบบ</button>
+  </div>
+</header>
+<div id="warn" class="banner warn hidden"></div>
+<div id="err" class="banner err hidden"></div>
+
+<main>
+  <!-- ตั้งค่าครั้งแรก / ตั้งค่า -->
+  <section id="v-setup" class="card narrow hidden">
+    <h2>ตั้งค่าการเชื่อมต่อ</h2>
+    <p class="muted">ใส่ลิงก์ประตูที่ผู้ดูแลให้ (ลิงก์ Apps Script ที่ลงท้ายด้วย /exec) โปรแกรมจะลองเชื่อมต่อก่อนบันทึก</p>
+    <label>ลิงก์ประตู<input id="s-url" placeholder="https://script.google.com/macros/s/…/exec"></label>
+    <label>ชื่อเครื่องนี้ (แสดงให้ผู้ดูแลเห็น)<input id="s-device"></label>
+    <label class="check"><input type="checkbox" id="s-clear"> ล้างข้อมูลในเครื่องเมื่อออกจากระบบ (สำหรับเครื่องที่ใช้ร่วมกัน)</label>
+    <div class="row"><button id="s-save" class="primary">ทดสอบและบันทึก</button><button id="s-cancel" class="ghost hidden">ยกเลิก</button></div>
+    <p id="s-info" class="muted small"></p>
+  </section>
+
+  <!-- ล็อกอิน -->
+  <section id="v-login" class="card narrow hidden">
+    <h2>เข้าสู่ระบบ</h2>
+    <p class="muted small">ใช้ชื่อผู้ใช้และรหัสผ่านของระบบ (คนละบัญชีกับ Google) ลืมรหัสให้แจ้งผู้ดูแลรีเซ็ต</p>
+    <form id="f-login">
+      <label>ชื่อผู้ใช้<input id="l-user" autocomplete="username" required></label>
+      <label>รหัสผ่าน<input id="l-pass" type="password" autocomplete="current-password" required></label>
+      <button class="primary" type="submit">เข้าสู่ระบบ</button>
+    </form>
+  </section>
+
+  <!-- บังคับเปลี่ยนรหัส -->
+  <section id="v-must" class="card narrow hidden">
+    <h2>ตั้งรหัสผ่านใหม่</h2>
+    <p class="muted small">เข้าครั้งแรกด้วยรหัสชั่วคราว ต้องตั้งรหัสใหม่ก่อนใช้งาน (อย่างน้อย 8 ตัว)</p>
+    <form id="f-must">
+      <label>รหัสผ่านเดิม (รหัสชั่วคราว)<input id="m-old" type="password" autocomplete="current-password" required></label>
+      <label>รหัสผ่านใหม่<input id="m-new" type="password" autocomplete="new-password" minlength="8" required></label>
+      <label>พิมพ์รหัสผ่านใหม่อีกครั้ง<input id="m-new2" type="password" autocomplete="new-password" minlength="8" required></label>
+      <button class="primary" type="submit">บันทึกรหัสใหม่</button>
+    </form>
+  </section>
+
+  <!-- หน้าหลัก: รายการงาน + รายละเอียด -->
+  <section id="v-main" class="split hidden">
+    <div class="list card">
+      <div class="filters">
+        <input id="q" placeholder="ค้นหาชื่องาน เลขที่ รหัสงาน">
+        <select id="f-status"><option value="">ทุกสถานะ</option></select>
+        <select id="f-fy"><option value="">ทุกปีงบ</option></select>
+      </div>
+      <div id="list-info" class="muted small"></div>
+      <div id="rows" class="rows"></div>
+    </div>
+    <div id="detail" class="detail card"><p class="muted">เลือกงานทางซ้ายเพื่อดูรายละเอียด</p></div>
+  </section>
+</main>
+
+<div id="busy" class="busy hidden"><div class="box"><div class="spin"></div><div id="busy-msg">กำลังทำงาน…</div></div></div>
+<script src="app.js"></script>
+</body>
+</html>
