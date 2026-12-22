@@ -1,0 +1,198 @@
+{
+ "version": "0.4.2",
+ "status": {
+  "draft": "ร่าง",
+  "requested": "ขอซื้อแล้ว",
+  "ordered": "สั่งซื้อแล้ว",
+  "inspected": "ตรวจรับแล้ว",
+  "issued": "เบิกแล้ว",
+  "void": "ยกเลิก"
+ },
+ "statusOrder": [
+  "draft",
+  "requested",
+  "ordered",
+  "inspected",
+  "issued"
+ ],
+ "steps": [
+  {
+   "step": 1,
+   "key": "tor",
+   "name": "กำหนด TOR",
+   "forms": [
+    "F01",
+    "F02",
+    "F03"
+   ],
+   "confirmTo": null
+  },
+  {
+   "step": 2,
+   "key": "request",
+   "name": "ขอซื้อ",
+   "forms": [
+    "F04",
+    "F05"
+   ],
+   "confirmTo": "requested"
+  },
+  {
+   "step": 3,
+   "key": "order",
+   "name": "อนุมัติและสั่งซื้อ",
+   "forms": [
+    "F06",
+    "F07",
+    "F08",
+    "F09",
+    "F10"
+   ],
+   "confirmTo": "ordered"
+  },
+  {
+   "step": 4,
+   "key": "inspect",
+   "name": "ตรวจรับ",
+   "forms": [
+    "F11"
+   ],
+   "confirmTo": "inspected"
+  },
+  {
+   "step": 5,
+   "key": "issue",
+   "name": "เบิก",
+   "forms": [
+    "F12"
+   ],
+   "confirmTo": "issued"
+  }
+ ],
+ "rules": {
+  "F01": [
+   "subject|ชื่องาน/พัสดุที่ซื้อ|1",
+   "tor_memo_date|วันที่บันทึกขอแต่งตั้ง TOR|1",
+   "project_name|ชื่อโครงการ|1",
+   "admin_group|กลุ่มบริหารที่รับผิดชอบ|1",
+   "budget_amount|วงเงินงบประมาณ|1",
+   "@tor3"
+  ],
+  "F02": [
+   "subject|ชื่องาน/พัสดุที่ซื้อ|1",
+   "tor_order_no|เลขที่คำสั่งแต่งตั้ง TOR|1",
+   "@tor3"
+  ],
+  "F03": [
+   "subject|ชื่องาน/พัสดุที่ซื้อ|1",
+   "project_name|ชื่อโครงการ|1",
+   "@bg",
+   "@obj",
+   "@spec",
+   "price_validity_days|ยืนราคา (วัน)|1",
+   "delivery_days|กำหนดส่งมอบ (วัน)|1",
+   "warranty_years|รับประกัน (ปี)|1",
+   "repair_days|ซ่อมแซมภายใน (วัน)|1",
+   "budget_source|แหล่งงบประมาณ|1",
+   "budget_year|ปีงบประมาณของแหล่งเงิน|1",
+   "price_source|ที่มาของราคากลาง|1",
+   "responsible_unit|หน่วยงานรับผิดชอบ|1",
+   "admin_group|กลุ่มบริหารที่รับผิดชอบ|1",
+   "@tor3"
+  ],
+  "F04": [
+   "@proc_no",
+   "request_date|วันที่รายงานขอซื้อ|2",
+   "reason|เหตุผลความจำเป็น|1",
+   "@items",
+   "budget_source|แหล่งงบประมาณ|1",
+   "delivery_days|กำหนดส่งมอบ (วัน)|1"
+  ],
+  "F05": [
+   "@proc_no",
+   "request_date|วันที่รายงานขอซื้อ|2",
+   "@items"
+  ],
+  "F06": [
+   "@proc_no",
+   "result_date|วันที่รายงานผลการพิจารณา|3",
+   "@vendor",
+   "@items"
+  ],
+  "F07": [
+   "@inspect_no",
+   "inspect_order_date|วันที่คำสั่งผู้ตรวจรับ|3",
+   "@ic3"
+  ],
+  "F08": [
+   "@proc_no",
+   "announce_date|วันที่ประกาศผู้ชนะ|3",
+   "@vendor"
+  ],
+  "F09": [
+   "@proc_no",
+   "contract_notice_date|วันที่หนังสือแจ้งทำสัญญา|3",
+   "contract_sign_days|ให้มาทำสัญญาภายใน (วัน)|3",
+   "@vendor"
+  ],
+  "F10": [
+   "@proc_no",
+   "po_date|วันที่ใบสั่งซื้อ|3",
+   "@vendor",
+   "delivery_days|กำหนดส่งมอบ (วัน)|1",
+   "warranty_years|รับประกัน (ปี)|1",
+   "egp_project_no|เลขที่โครงการ e-GP|3"
+  ],
+  "F11": [
+   "@proc_no",
+   "inspection_date|วันที่ตรวจรับ|4",
+   "po_date|วันที่ใบสั่งซื้อ|3",
+   "@ic3",
+   "@vendor"
+  ],
+  "F12": [
+   "issue_date|วันที่เบิก|5",
+   "requester_id|ผู้เบิก|5",
+   "dept|กลุ่มงาน/กลุ่มสาระที่เบิก|5",
+   "@items"
+  ]
+ },
+ "special": {
+  "@tor3": [
+   "กรรมการกำหนด TOR ครบ 3 คน",
+   1
+  ],
+  "@ic3": [
+   "กรรมการตรวจรับครบ 3 คน",
+   3
+  ],
+  "@items": [
+   "รายการพัสดุอย่างน้อย 1 รายการ (มีจำนวนและราคา)",
+   2
+  ],
+  "@vendor": [
+   "ผู้ขาย",
+   2
+  ],
+  "@bg": [
+   "ความเป็นมา (TOR) อย่างน้อย 1 ย่อหน้า",
+   1
+  ],
+  "@obj": [
+   "วัตถุประสงค์ (TOR) อย่างน้อย 1 ข้อ",
+   1
+  ],
+  "@spec": [
+   "รายละเอียดคุณลักษณะ (TOR) อย่างน้อย 1 บรรทัด",
+   1
+  ],
+  "@proc_no": [
+   "เลขที่ขอซื้อ (ได้เมื่อกด \"ยืนยันขอซื้อ\" ในขั้นที่ 2)",
+   2
+  ],
+  "@inspect_no": [
+   "เลขที่คำสั่งผู้ตรวจรับ (ได้เมื่อกด \"ยืนยันสั่งซื้อ\" ในขั้นที่ 3)",
+   3
+  ]
+ }
+}

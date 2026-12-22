@@ -20,9 +20,12 @@ function createMock() {
   const compact = (rows, cols) => ({ cols, rows: rows.map((r) => cols.map((c) => (r[c] === undefined ? '' : r[c]))) }); // เหมือน compact_ ใน Cache.gs
   const ref = () => ({ level: 'staff', builtAt: '2026-12-22 09:00:00', config: { school_name: 'โรงเรียนทดสอบ', fiscal_year_current: '2570' },
     vendors: compact([{ vendor_id: 'V1', vendor_name: 'ร้านทดสอบ', branch: '' }], ['vendor_id', 'vendor_name', 'branch', 'province']),
-    departments: compact([], ['dept_id', 'dept_name', 'dept_type']), items: compact([], ['item_code', 'cat_code', 'item_name', 'unit']),
+    departments: compact([{ dept_id: 'D1', dept_name: 'วิชาการ', dept_type: 'กลุ่มงาน' }], ['dept_id', 'dept_name', 'dept_type']),
+    forms: compact([{ form_key: 'F04', form_name: 'รายงานขอซื้อ' }], ['form_key', 'form_name']), projects: compact([], ['project_id', 'project_name']),
+    signers: compact([], ['sign_key', 'sign_label', 'person_id']), categories: compact([], ['cat_code', 'cat_name', 'type']), items: compact([], ['item_code', 'cat_code', 'item_name', 'unit']),
     personnel: compact([{ person_id: 'P1', full_name: 'ครูทดสอบ หนึ่ง' }], ['person_id', 'full_name', 'staff_type', 'position', 'position_title', 'dept', 'status']) });
-  const meta = { version: '0.4.2', status: { draft: 'ร่าง', requested: 'ขอซื้อแล้ว', ordered: 'สั่งซื้อแล้ว', inspected: 'ตรวจรับแล้ว', issued: 'เบิกแล้ว', void: 'ยกเลิก' }, statusOrder: ['draft', 'requested', 'ordered', 'inspected', 'issued'] };
+  const meta = require('./fixtures/meta.json'); // กฎจริงของเซิร์ฟเวอร์ 0.4.2 (สร้างจาก Procure.gs)
+  st.counter = { PROC: 18, INSPECT: 19 };
 
   const err = (code, message) => ({ ok: false, error: { code, message } });
   function handle(req) {
@@ -54,6 +57,36 @@ function createMock() {
         const since = String(req.since || '');
         const procs = Object.values(st.procs).filter((d) => !since || d.proc.updated_at > since);
         return { ok: true, data: { server_time: stamp(st.now), data_version: st.dataVersion, meta, procs, ref: req.include && req.include.ref === false ? null : ref() } };
+      }
+      case 'save': case 'confirm': {
+        if (!u.roles.some((r) => ['officer', 'head', 'admin'].includes(r))) return err('FAILED', 'ไม่มีสิทธิ์');
+        const pl = req.payload || {}; const src = pl.proc || {};
+        let d = src.proc_id ? st.procs[src.proc_id] : null;
+        if (src.proc_id && !d) return err('FAILED', 'ไม่พบงานจัดซื้อรหัส ' + src.proc_id);
+        if (d && pl.baseRev !== undefined && pl.baseRev !== '' && Number(d.proc.rev) !== Number(pl.baseRev)) return err('FAILED', 'งานนี้ถูกแก้โดยผู้ใช้อื่น — กด "โหลดใหม่"');
+        st.now += 1000;
+        if (!d) { const id = 'PR' + String(Object.keys(st.procs).length + 1).padStart(5, '0'); d = st.procs[id] = { proc: { proc_id: id, status: 'draft', rev: 0, fiscal_year: '2570', proc_no: '' }, items: [], specs: [], committees: [], quotes: [] }; }
+        const keep = { proc_id: d.proc.proc_id, status: d.proc.status, proc_no: d.proc.proc_no, inspect_order_no: d.proc.inspect_order_no, fiscal_year: d.proc.fiscal_year };
+        d.items = (pl.items || []).filter((i) => i.description).map((i, n) => Object.assign({}, i, { proc_id: keep.proc_id, line_no: n + 1, amount: (Number(i.qty) || 0) * (Number(i.unit_price) || 0) }));
+        d.specs = pl.specs || []; d.committees = pl.committees || []; d.quotes = pl.quotes || [];
+        d.proc = Object.assign({}, src, keep, { total_amount: d.items.reduce((a, i) => a + i.amount, 0), rev: Number(d.proc.rev || 0) + 1, updated_at: stamp(st.now), updated_by: 'app:' + s.username });
+        if (a === 'save') return { ok: true, data: d.proc };
+        const step = Number(req.step);
+        if (step === 2) {
+          const miss = [];
+          if (!d.proc.request_date) miss.push('วันที่รายงานขอซื้อ');
+          if (!d.items.length) miss.push('รายการพัสดุอย่างน้อย 1 รายการ');
+          if (miss.length) return { ok: true, data: { proc: d.proc, confirmed: false, missing: miss } };
+          if (!d.proc.proc_no) d.proc.proc_no = String(++st.counter.PROC);
+          d.proc.status = 'requested';
+        } else if (step === 3) { if (!d.proc.inspect_order_no) d.proc.inspect_order_no = (++st.counter.INSPECT) + '/' + d.proc.fiscal_year; d.proc.status = 'ordered'; }
+        d.proc.rev += 1;
+        return { ok: true, data: { proc: d.proc, confirmed: true, missing: [] } };
+      }
+      case 'void': {
+        if (!u.roles.some((r) => ['head', 'admin'].includes(r))) return err('FAILED', 'ต้องเป็นหัวหน้าเจ้าหน้าที่หรือผู้ดูแลระบบ');
+        const d = st.procs[req.proc_id]; d.proc.status = 'void'; d.proc.void_reason = req.reason; d.proc.rev += 1; st.now += 1000; d.proc.updated_at = stamp(st.now);
+        return { ok: true, data: d.proc };
       }
       default: return err('UNKNOWN_ACTION', 'ไม่รู้จักคำสั่ง');
     }

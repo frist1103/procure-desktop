@@ -1,0 +1,240 @@
+'use strict';
+/**
+ * proc-api.js — ให้หน้างานจัดซื้อของเว็บ (ProcUI) ทำงานในโปรแกรม
+ * แปลงคำสั่ง api* ที่หน้าเว็บเรียก → อ่านจากฐานข้อมูลในเครื่อง / ส่งผ่านลิงก์ประตู
+ * บันทึกตอนเน็ตหลุด → เก็บในคิวรอส่ง (outbox) แล้วส่งเองเมื่อกลับมาออนไลน์ (ยืนยันขั้น = "รอออกเลข")
+ */
+const { GatewayError } = require('./gateway');
+
+const STAFF = ['officer', 'head', 'admin'];
+const r2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
+const nz = (v) => !(v === null || v === undefined || String(v).trim() === '');
+const itemKey = (s) => String(s || '').replace(/\s+/g, ' ').trim().toLowerCase();
+const OFFLINE_CONFIRM = 'ตอนนี้ออฟไลน์ — บันทึกในเครื่องแล้ว งานนี้ขึ้น "รอออกเลข" ระบบจะยืนยันขั้นและออกเลขให้เองเมื่อกลับมาออนไลน์';
+
+class ProcApi {
+  constructor(client) { this.c = client; }
+  get store() { return this.c.store; }
+  get gw() { return this.c._gateway(); }
+  roles() { return (this.c.state.user && this.c.state.user.roles) || []; }
+  has(r) { return this.roles().indexOf(r) >= 0; }
+  canWrite() { return STAFF.some((r) => this.has(r)); }
+  canEdit(status) {
+    if (status === 'void') return this.has('admin');
+    if (status === 'inspected' || status === 'issued') return this.has('head') || this.has('admin');
+    return this.canWrite();
+  }
+  ref() { return this.store.get('ref', {}) || {}; }
+  idmap() { return this.store.get('idmap', {}) || {}; }
+  realId(id) { const m = this.idmap(); return m[id] || id; }
+  pendingIds() { return new Set(this.store.outboxList().map((o) => o.proc_id)); }
+
+  async call(name, args) {
+    if (!this.store) throw new GatewayError('NO_STORE', 'ยังไม่ได้ล็อกอิน');
+    const fn = {
+      apiProcMeta: () => this.store.get('meta', null),
+      apiProcList: (fy, opt) => this.list(fy, opt || {}),
+      apiProcGet: (id, opt) => this.get(id, opt || {}),
+      apiProcPriceHistory: () => this.priceHistory(),
+      apiProcSave: (p) => this.save(p),
+      apiProcConfirm: (p, step) => this.confirm(p, step),
+      apiProcVoid: (id, reason) => this.voidJob(id, reason),
+      apiProcLog: () => { throw new GatewayError('NOT_YET', 'ประวัติของงานดูได้ในเว็บไปก่อน (โปรแกรมยังดึงประวัติไม่ได้)'); },
+      apiProcGenerate: () => { throw new GatewayError('NOT_YET', 'ออกเอกสารในโปรแกรมจะมาในรอบ D2c — ตอนนี้ออกเอกสารจากเว็บได้'); },
+      apiProcAddDepartment: () => { throw new GatewayError('NOT_YET', 'เพิ่มหน่วยงานใหม่ทำในเว็บไปก่อน แล้วกด "ดึงข้อมูล" ในโปรแกรม'); },
+      apiProcSaveVendor: () => { throw new GatewayError('NOT_YET', 'เพิ่ม/แก้ผู้ขายทำในเว็บไปก่อน แล้วกด "ดึงข้อมูล" ในโปรแกรม'); }
+    }[name];
+    if (!fn) throw new GatewayError('NOT_YET', 'โปรแกรมยังไม่รองรับคำสั่ง ' + name);
+    return fn.apply(this, args || []);
+  }
+
+  // ---------- อ่าน (จากเครื่อง) ----------
+  list(fy, opt) {
+    const vend = {};
+    (this.ref().vendors || []).forEach((v) => { vend[v.vendor_id] = v.vendor_name + (v.branch ? ' สาขา ' + v.branch : ''); });
+    const pend = this.pendingIds();
+    const rows = this.store.allProcs().map((d) => d.proc).filter((p) => !fy || String(p.fiscal_year) === String(fy) || !p.proc_no).map((p) => ({
+      proc_id: p.proc_id, fiscal_year: p.fiscal_year, proc_no: p.proc_no, status: p.status,
+      subject: (pend.has(p.proc_id) ? '⏳ ' : '') + (p.subject || ''), vendor: vend[p.vendor_id] || '', total_amount: p.total_amount,
+      request_date: p.request_date, tor_memo_date: p.tor_memo_date, updated_at: p.updated_at, updated_by: p.updated_by, folder_id: p.folder_id
+    })).sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at)));
+    return { canCreate: this.canWrite(), rows, meta: opt.meta ? this.store.get('meta', null) : undefined };
+  }
+
+  get(id, opt) {
+    const d = this.store.getProc(this.realId(id));
+    if (!d) throw new GatewayError('NOT_FOUND', 'ไม่พบงานรหัส ' + id + ' ในเครื่อง — กด "ดึงข้อมูล" แล้วลองใหม่');
+    const p = d.proc;
+    const vendor = p.vendor_id ? (this.ref().vendors || []).find((v) => v.vendor_id === p.vendor_id) || null : null;
+    const out = { proc: p, items: d.items || [], specs: d.specs || [], committees: d.committees || [], quotes: d.quotes || [], vendor,
+      docs: d.docs || {}, canEdit: this.canEdit(p.status), canVoid: (this.has('head') || this.has('admin')) && p.status !== 'void',
+      folderUrl: p.folder_id ? 'https://drive.google.com/drive/folders/' + p.folder_id : '' };
+    if (opt.log !== false) out.log = [];
+    if (opt.hist) out.hist = this.priceHistory();
+    if (opt.meta) out.meta = this.store.get('meta', null);
+    return out;
+  }
+
+  /** ราคาล่าสุดต่อรายการ (เหมือน procPriceHistory_ ฝั่งเซิร์ฟเวอร์ แต่คำนวณจากข้อมูลในเครื่อง) */
+  priceHistory() {
+    const latest = {}, brands = {};
+    this.store.allProcs().forEach((d) => {
+      const p = d.proc; if (!p || p.status === 'void') return;
+      (d.items || []).forEach((i) => {
+        if (!nz(i.description) || !(Number(i.unit_price) > 0)) return;
+        const date = String(p.request_date || p.tor_memo_date || p.updated_at || '').substring(0, 10);
+        const rec = { price: Number(i.unit_price), unit: String(i.unit || ''), brand: String(i.brand || ''), model: String(i.model || ''), date,
+          job: p.proc_no ? p.proc_no + '/' + p.fiscal_year : p.proc_id, proc_id: p.proc_id, stamp: date + ' ' + String(p.updated_at || '') };
+        const keys = ['N:' + itemKey(i.description)]; if (nz(i.item_code)) keys.push('C:' + String(i.item_code));
+        keys.forEach((k) => {
+          if (!brands[k]) brands[k] = [];
+          if (rec.brand && brands[k].indexOf(rec.brand) < 0) brands[k].push(rec.brand);
+          if (!latest[k] || rec.stamp > latest[k].stamp) latest[k] = rec;
+        });
+      });
+    });
+    const out = {};
+    Object.keys(latest).forEach((k) => { const r = latest[k]; out[k] = { price: r.price, unit: r.unit, brand: r.brand, model: r.model, date: r.date, job: r.job, proc_id: r.proc_id, brands: brands[k] }; });
+    return out;
+  }
+
+  // ---------- เขียน ----------
+  /** ฉบับในเครื่องจากสิ่งที่ส่ง (+ proc ที่เซิร์ฟเวอร์ตอบ ถ้ามี) — การดึงข้อมูลรอบถัดไปจะได้ฉบับเต็มจากเซิร์ฟเวอร์ */
+  localJob(payload, serverProc, extra) {
+    const id = (serverProc && serverProc.proc_id) || payload.proc.proc_id;
+    const old = this.store.getProc(id) || {};
+    const items = (payload.items || []).filter((i) => nz(i.description)).map((i, n) => Object.assign({}, i, { proc_id: id, line_no: n + 1, amount: r2((Number(i.qty) || 0) * (Number(i.unit_price) || 0)) }));
+    const proc = serverProc ? Object.assign({}, serverProc) : Object.assign({}, old.proc || { status: 'draft' }, payload.proc, extra || {});
+    proc.proc_id = id;
+    if (!serverProc) proc.total_amount = r2(items.reduce((s, i) => s + i.amount, 0));
+    return { proc, items, specs: payload.specs || [], committees: payload.committees || [], quotes: payload.quotes || [], docs: old.docs || {} };
+  }
+
+  fixIds(payload) {
+    const p = JSON.parse(JSON.stringify(payload || {}));
+    p.proc = p.proc || {};
+    const orig = p.proc.proc_id;
+    if (orig) p.proc.proc_id = this.realId(orig);
+    // หน้าจอยังถือรุ่นข้อมูลตอนบันทึกเข้าคิว → แปลงเป็นรุ่นที่เซิร์ฟเวอร์ให้หลังส่งคิว (ไม่ใช่การข้ามการกันเขียนทับ: ใช้เฉพาะรุ่นที่เครื่องนี้ส่งเอง)
+    const rm = (this.store.get('revmap', {}) || {})[p.proc.proc_id];
+    if (rm && p.baseRev !== undefined && p.baseRev !== '' && Number(p.baseRev) === Number(rm.from)) p.baseRev = rm.to;
+    else if (rm && (p.baseRev === undefined || p.baseRev === '') && /^L\d+$/.test(orig || '')) p.baseRev = rm.to;
+    return p;
+  }
+
+  async save(payload0) {
+    if (!this.canWrite()) throw new GatewayError('FORBIDDEN', 'บัญชีนี้ไม่มีสิทธิ์บันทึกงาน');
+    const payload = this.fixIds(payload0);
+    await this.flush();
+    if (!this.hasPendingFor(payload.proc.proc_id)) {
+      try {
+        const r = await this.c._guard(() => this.gw.call('save', { payload }));
+        const proc = r.data;
+        this.store.putProc(this.localJob(payload, proc));
+        this.store.save();
+        return proc;
+      } catch (e) { if (!e.offline) throw e; }
+    }
+    return this.queue('save', payload);
+  }
+
+  async confirm(payload0, step) {
+    if (!this.canWrite()) throw new GatewayError('FORBIDDEN', 'บัญชีนี้ไม่มีสิทธิ์ยืนยันขั้น');
+    const payload = this.fixIds(payload0);
+    await this.flush();
+    if (!this.hasPendingFor(payload.proc.proc_id)) {
+      try {
+        const r = await this.c._guard(() => this.gw.call('confirm', { payload, step }));
+        const res = r.data;
+        this.store.putProc(this.localJob(payload, res.proc));
+        this.store.save();
+        return res;
+      } catch (e) { if (!e.offline) throw e; }
+    }
+    const proc = this.queue('confirm', payload, step);
+    return { proc, confirmed: false, missing: [OFFLINE_CONFIRM], queued: true };
+  }
+
+  async voidJob(id, reason) {
+    const r = await this.c._guard(() => this.gw.call('void', { proc_id: this.realId(id), reason }));
+    const d = this.store.getProc(r.data.proc_id) || {};
+    d.proc = r.data; this.store.putProc(d); this.store.save();
+    return r.data;
+  }
+
+  hasPendingFor(id) { return !!id && this.store.outboxList().some((o) => o.proc_id === id); }
+
+  /** เก็บลงคิวรอส่ง + อัปเดตฉบับในเครื่อง → คืน proc แบบที่หน้าเว็บใช้ต่อได้ (rev เดิม) */
+  queue(kind, payload, step) {
+    if (!payload.proc.proc_id) payload.proc.proc_id = 'L' + Date.now(); // งานใหม่ตอนออฟไลน์: รหัสชั่วคราว
+    const id = payload.proc.proc_id;
+    if (payload.baseRev === undefined) payload.baseRev = (this.store.getProc(id) || { proc: {} }).proc.rev || '';
+    payload._queuedBase = payload.baseRev;
+    this.store.outboxAdd(id, kind, payload, step);
+    const job = this.localJob(payload, null, { updated_at: this.c.nowStamp(), rev: payload.baseRev === '' ? 0 : Number(payload.baseRev) });
+    this.store.putProc(job);
+    this.store.save();
+    this.c.refreshOutboxState();
+    return job.proc;
+  }
+
+  /** ส่งคิวรอส่งตามลำดับ — เน็ตหลุดหยุดไว้ก่อน, ข้อผิดพลาดอื่นทำเครื่องหมายแล้วข้ามเฉพาะงานนั้น */
+  async flush() {
+    if (!this.store) return { sent: 0 };
+    let sent = 0;
+    const blocked = new Set();
+    for (const o0 of this.store.outboxList()) {
+      const o = this.store.outboxList().find((x) => x.id === o0.id); // อ่านใหม่: รายการก่อนหน้าอาจปรับ baseRev/รหัสงานให้แล้ว
+      if (!o) continue;
+      if (o.status === 'error') { blocked.add(o.proc_id); continue; }
+      if (blocked.has(o.proc_id)) continue;
+      const tempId = /^L\d+$/.test(o.proc_id) ? o.proc_id : (/^L\d+$/.test(o0.proc_id) ? o0.proc_id : '');
+      const payload = this.fixIds(o.payload);
+      if (tempId && this.idmap()[tempId]) payload.proc.proc_id = this.idmap()[tempId];
+      else if (tempId) delete payload.proc.proc_id; // ยังไม่มีบนเซิร์ฟเวอร์ → สร้างใหม่
+      try {
+        let proc, err = '';
+        if (o.kind === 'save') proc = (await this.gw.call('save', { payload })).data;
+        else {
+          const res = (await this.gw.call('confirm', { payload, step: o.step })).data;
+          proc = res.proc;
+          if (!res.confirmed) err = 'ยืนยันขั้นไม่ได้ ยังขาด: ' + (res.missing || []).join(', ');
+        }
+        if (tempId && proc.proc_id !== tempId) {
+          const m = this.idmap(); m[tempId] = proc.proc_id; this.store.set('idmap', m);
+          this.store.deleteProc(tempId);
+          this.store.outboxList().forEach((x) => { if (x.proc_id === tempId && x.id !== o.id) this.store.outboxUpdate(x.id, { proc_id: proc.proc_id }); });
+        }
+        // งานเดียวกันที่รอส่งต่อ: ใช้รุ่นข้อมูลใหม่จากเซิร์ฟเวอร์
+        this.store.outboxList().forEach((x) => { if (x.id !== o.id && x.proc_id === proc.proc_id) { x.payload.baseRev = proc.rev; this.store.outboxUpdate(x.id, { payload: x.payload }); } });
+        this.store.putProc(this.localJob(payload, proc));
+        const rmap = this.store.get('revmap', {}) || {}; rmap[proc.proc_id] = { from: o.payload._queuedBase === '' || o.payload._queuedBase === undefined ? 0 : Number(o.payload._queuedBase), to: proc.rev }; this.store.set('revmap', rmap);
+        if (err) { this.store.outboxUpdate(o.id, { status: 'error', error: err, proc_id: proc.proc_id }); blocked.add(proc.proc_id); }
+        else this.store.outboxRemove(o.id);
+        sent++;
+        this.c._set({ online: true });
+      } catch (e) {
+        if (e.offline) { this.c._set({ online: false }); break; }
+        if (e.sessionDead) throw e;
+        this.store.outboxUpdate(o.id, { status: 'error', error: e.message });
+        blocked.add(o.proc_id);
+      }
+    }
+    this.store.save();
+    this.c.refreshOutboxState();
+    return { sent };
+  }
+
+  /** ทิ้งรายการในคิวที่ส่งไม่ได้ แล้วใช้ฉบับจากเซิร์ฟเวอร์แทน */
+  discardErrors() {
+    const ids = new Set();
+    this.store.outboxList().forEach((o) => { if (o.status === 'error') ids.add(o.proc_id); });
+    this.store.outboxList().forEach((o) => { if (ids.has(o.proc_id)) this.store.outboxRemove(o.id); });
+    ids.forEach((id) => { if (/^L\d+$/.test(id)) this.store.deleteProc(id); });
+    this.store.save();
+    this.c.refreshOutboxState();
+    return ids.size;
+  }
+}
+
+module.exports = { ProcApi, OFFLINE_CONFIRM };

@@ -23,6 +23,9 @@ CREATE TABLE IF NOT EXISTS procs (
   proc_id TEXT PRIMARY KEY, fiscal_year TEXT, proc_no TEXT, status TEXT, subject TEXT,
   vendor_id TEXT, total_amount REAL, updated_at TEXT, rev INTEGER, json TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS procs_upd ON procs(updated_at);
+CREATE TABLE IF NOT EXISTS outbox (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, proc_id TEXT, kind TEXT, step INTEGER, payload TEXT,
+  status TEXT DEFAULT 'pending', error TEXT DEFAULT '', created_at TEXT);
 `;
 
 /**
@@ -71,16 +74,17 @@ class Store {
   set(k, v) { this.db.run('INSERT OR REPLACE INTO kv (k,v) VALUES (?,?)', [k, JSON.stringify(v)]); this.dirty = true; }
 
   /** รับผล pull: อัปเดตข้อมูลอ้างอิง (ถ้ามี) และงานที่เปลี่ยน — คืนจำนวนงานที่รับ */
-  applyPull(data) {
+  applyPull(data, skipIds) {
     this.db.run('BEGIN');
     try {
-      if (data.ref) { this.set('ref', expandRef(data.ref)); this.set('ref_format', 2); this.set('data_version', data.data_version); }
+      if (data.ref) { this.set('ref_raw', data.ref); this.set('ref', expandRef(data.ref)); this.set('ref_format', 2); this.set('data_version', data.data_version); }
       if (data.meta) this.set('meta', data.meta);
       const up = this.db.prepare('INSERT OR REPLACE INTO procs (proc_id,fiscal_year,proc_no,status,subject,vendor_id,total_amount,updated_at,rev,json) VALUES (?,?,?,?,?,?,?,?,?,?)');
       let n = 0;
       for (const d of data.procs || []) {
         const p = d && d.proc;
         if (!p || !p.proc_id) continue;
+        if (skipIds && skipIds.has(String(p.proc_id))) continue; // มีฉบับแก้ในเครื่องที่ยังไม่ได้ส่ง — ไม่ทับ
         up.run([String(p.proc_id), String(p.fiscal_year || ''), String(p.proc_no || ''), String(p.status || ''), String(p.subject || ''),
           String(p.vendor_id || ''), Number(p.total_amount) || 0, String(p.updated_at || ''), Number(p.rev) || 0, JSON.stringify(d)]);
         n++;
@@ -111,6 +115,50 @@ class Store {
     } finally { s.free(); }
     return rows;
   }
+
+  /** เก็บงานแบบเต็มในเครื่อง (ใช้ทั้งข้อมูลจากเซิร์ฟเวอร์และฉบับที่แก้ในเครื่องแต่ยังไม่ได้ส่ง) */
+  putProc(d) {
+    const p = d.proc;
+    this.db.run('INSERT OR REPLACE INTO procs (proc_id,fiscal_year,proc_no,status,subject,vendor_id,total_amount,updated_at,rev,json) VALUES (?,?,?,?,?,?,?,?,?,?)',
+      [String(p.proc_id), String(p.fiscal_year || ''), String(p.proc_no || ''), String(p.status || ''), String(p.subject || ''),
+        String(p.vendor_id || ''), Number(p.total_amount) || 0, String(p.updated_at || ''), Number(p.rev) || 0, JSON.stringify(d)]);
+    this.dirty = true;
+  }
+  deleteProc(id) { this.db.run('DELETE FROM procs WHERE proc_id=?', [String(id)]); this.dirty = true; }
+  allProcs() {
+    const out = []; const s = this.db.prepare('SELECT json FROM procs');
+    try { while (s.step()) out.push(JSON.parse(s.get()[0])); } finally { s.free(); }
+    return out;
+  }
+
+  // ---------- คิวรอส่ง (outbox): งานที่บันทึกในเครื่องตอนเน็ตหลุด ----------
+  outboxAdd(proc_id, kind, payload, step) {
+    if (kind === 'save') { // บันทึกซ้ำงานเดิมที่ยังไม่ได้ส่ง → แทนที่ฉบับเดิม (เก็บ baseRev ของฉบับแรก)
+      const cur = this.outboxList().filter((o) => o.proc_id === proc_id && o.kind === 'save' && o.status === 'pending').pop();
+      const last = this.outboxList().filter((o) => o.proc_id === proc_id).pop();
+      if (cur && last && last.id === cur.id) {
+        payload.baseRev = cur.payload.baseRev; payload._queuedBase = cur.payload._queuedBase;
+        this.db.run('UPDATE outbox SET payload=? WHERE id=?', [JSON.stringify(payload), cur.id]);
+        this.dirty = true; return cur.id;
+      }
+    }
+    this.db.run('INSERT INTO outbox (proc_id,kind,step,payload,status,created_at) VALUES (?,?,?,?,?,?)',
+      [proc_id, kind, step || 0, JSON.stringify(payload), 'pending', new Date().toISOString()]);
+    this.dirty = true;
+    return this.db.exec('SELECT last_insert_rowid()')[0].values[0][0];
+  }
+  outboxList() {
+    const out = []; const s = this.db.prepare('SELECT id,proc_id,kind,step,payload,status,error,created_at FROM outbox ORDER BY id');
+    try { while (s.step()) { const r = s.getAsObject(); r.payload = JSON.parse(r.payload); out.push(r); } } finally { s.free(); }
+    return out;
+  }
+  outboxUpdate(id, patch) {
+    const sets = [], args = [];
+    Object.keys(patch).forEach((k) => { sets.push(k + '=?'); args.push(k === 'payload' ? JSON.stringify(patch[k]) : patch[k]); });
+    args.push(id);
+    this.db.run('UPDATE outbox SET ' + sets.join(',') + ' WHERE id=?', args); this.dirty = true;
+  }
+  outboxRemove(id) { this.db.run('DELETE FROM outbox WHERE id=?', [id]); this.dirty = true; }
 
   getProc(id) {
     const s = this.db.prepare('SELECT json FROM procs WHERE proc_id=?');

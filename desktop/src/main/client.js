@@ -9,6 +9,7 @@ const path = require('path');
 const os = require('os');
 const { Gateway, GatewayError } = require('./gateway');
 const { Store } = require('./store');
+const { ProcApi } = require('./proc-api');
 
 const HEARTBEAT_MS = 60 * 1000;
 const FULL_PULL_EVERY_MS = 5 * 60 * 1000;
@@ -31,7 +32,8 @@ class Client {
     this.allowLocal = !!opt.allowLocal;
     this.onState = opt.onState || (() => {});
     this.gw = null; this.store = null; this.timer = null;
-    this.state = { screen: 'setup', online: null, lastSync: '', syncing: false, error: '', warning: '', user: null, env: '', serverVersion: '' };
+    this.proc = new ProcApi(this);
+    this.state = { pending: 0, outboxErrors: [], screen: 'setup', online: null, lastSync: '', syncing: false, error: '', warning: '', user: null, env: '', serverVersion: '' };
     fs.mkdirSync(this.dataDir, { recursive: true });
     this.settings = Object.assign({ gatewayUrl: '', deviceName: os.hostname(), clearOnLogout: false }, this._readJson('settings.json', {}));
   }
@@ -42,6 +44,14 @@ class Client {
     fs.writeFileSync(f + '.tmp', JSON.stringify(obj, null, 1));
     fs.renameSync(f + '.tmp', f);
   }
+  nowStamp() { const t = new Date(Date.now() + 7 * 3600e3).toISOString(); return t.slice(0, 10) + ' ' + t.slice(11, 19); }
+  refreshOutboxState() {
+    const o = this.store ? this.store.outboxList() : [];
+    this._set({ pending: o.filter((x) => x.status === 'pending').length, outboxErrors: o.filter((x) => x.status === 'error').map((x) => ({ proc_id: x.proc_id, kind: x.kind, error: x.error })) });
+  }
+  /** คำสั่งของหน้างานจัดซื้อ (ProcUI) */
+  procCall(name, args) { return this.proc.call(name, args); }
+  async discardErrors() { const n = this.proc.discardErrors(); await this.sync({ full: true }); return n; }
   _set(patch) { Object.assign(this.state, patch); this.onState(this.getState()); }
   getState() { return Object.assign({}, this.state, { settings: Object.assign({}, this.settings), count: this.store ? this.store.count() : 0 }); }
 
@@ -79,6 +89,7 @@ class Client {
     this._gateway().token = token;
     this.store = await Store.open(path.join(this.dataDir, 'db'), this.settings.gatewayUrl, s.username);
     this._set({ user: s.user, screen: s.user && s.user.must_change ? 'must_change' : 'main', lastSync: this.store.get('last_sync', '') });
+    this.refreshOutboxState();
     if (this.state.screen === 'main') { await this.sync(); this._startHeartbeat(); }
   }
 
@@ -91,6 +102,7 @@ class Client {
     if (this.store) this.store.close();
     this.store = await Store.open(path.join(this.dataDir, 'db'), this.settings.gatewayUrl, d.user.username);
     this._set({ user: d.user, warning: d.warning || '', screen: d.must_change ? 'must_change' : 'main' });
+    this.refreshOutboxState();
     if (!d.must_change) { await this.sync(); this._startHeartbeat(); }
     return this.getState();
   }
@@ -130,11 +142,12 @@ class Client {
       const ping = await this._guard(() => this._gateway().call('ping'));
       const pd = ping.data || {};
       this._set({ warning: pd.warning || '', serverVersion: pd.version || this.state.serverVersion, user: pd.user || this.state.user });
+      await this.proc.flush();
       const haveRef = !!this.store.get('ref', null) && this.store.get('ref_format', 1) === 2; // รุ่น 0.5.0 เก็บแบบย่อไว้ → ดึงใหม่
       const needRef = opt.full || !haveRef || String(this.store.get('data_version', '')) !== String(pd.data_version);
       const since = opt.full ? '' : stampMinus(this.store.get('last_server_time', ''), OVERLAP_SEC);
       const r = await this._guard(() => this._gateway().pull(since, needRef));
-      const n = this.store.applyPull(r.data);
+      const n = this.store.applyPull(r.data, this.proc.pendingIds());
       this.store.set('last_server_time', r.data.server_time || r.serverTime);
       const now = new Date().toISOString();
       this.store.set('last_sync', now);
@@ -156,7 +169,7 @@ class Client {
       const pd = r.data || {};
       this._set({ warning: pd.warning || '' });
       const changed = String(this.store.get('data_version', '')) !== String(pd.data_version);
-      if (changed || !this.lastPullMs || Date.now() - this.lastPullMs >= FULL_PULL_EVERY_MS) await this.sync();
+      if (changed || this.state.pending || !this.lastPullMs || Date.now() - this.lastPullMs >= FULL_PULL_EVERY_MS) await this.sync(); // มีงานรอส่ง → ส่งทันทีที่ออนไลน์
     } catch (e) { /* แสดงสถานะผ่าน _guard แล้ว */ }
   }
 
@@ -168,7 +181,7 @@ class Client {
     this._stopHeartbeat();
     try { if (this.gw && this.gw.token) await this.gw.logout(); } catch (e) { /* ออฟไลน์ก็ออกในเครื่องได้ */ }
     this._clearSession();
-    if (this.store) { if (this.settings.clearOnLogout) this.store.destroy(); else this.store.close(); this.store = null; }
+    if (this.store) { if (this.settings.clearOnLogout && !this.store.outboxList().length) this.store.destroy(); /* มีงานรอส่ง: เก็บไว้ ส่งเมื่อล็อกอินอีกครั้ง */ else this.store.close(); this.store = null; }
     this._set({ screen: 'login', user: null, warning: '', error: '', lastSync: '' });
     return silent ? null : this.getState();
   }

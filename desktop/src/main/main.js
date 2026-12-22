@@ -55,6 +55,9 @@ function boot(opt) {
   handle('listProcs', (opt) => client.listProcs(opt));
   handle('getProc', (id) => client.getProc(id));
   handle('getRef', () => client.getRef());
+  handle('proc', (name, args) => client.procCall(name, args));
+  handle('discardErrors', () => client.discardErrors());
+  handle('refRaw', () => (client.store ? { ref: client.store.get('ref_raw', null), meta: client.store.get('meta', null) } : { ref: null, meta: null }));
   const upd = setupUpdater((u) => { if (win && !win.isDestroyed()) win.webContents.send('update', u); });
   handle('updateState', () => upd.state());
   handle('updateCheck', () => upd.check());
