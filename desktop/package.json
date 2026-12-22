@@ -1,7 +1,7 @@
 {
   "name": "procure-desktop",
   "productName": "ระบบจัดซื้อพัสดุ",
-  "version": "0.5.0-d2a",
+  "version": "0.5.1-d2a",
   "description": "โปรแกรมระบบจัดซื้อพัสดุและครุภัณฑ์ (Windows) — ต่อกับลิงก์ประตู Apps Script",
   "main": "src/main/main.js",
   "private": true,

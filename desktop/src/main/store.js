@@ -25,6 +25,22 @@ CREATE TABLE IF NOT EXISTS procs (
 CREATE INDEX IF NOT EXISTS procs_upd ON procs(updated_at);
 `;
 
+/**
+ * เซิร์ฟเวอร์ส่งรายการในข้อมูลอ้างอิงแบบย่อ { cols:[...], rows:[[...]] } (compact_ ใน Cache.gs)
+ * แปลงเป็นรายการวัตถุก่อนเก็บ ส่วนอื่นของโปรแกรมจะได้ใช้ได้ตรง ๆ
+ */
+function expandRef(ref) {
+  if (!ref || typeof ref !== 'object') return ref;
+  const out = {};
+  Object.keys(ref).forEach((k) => {
+    const v = ref[k];
+    if (v && Array.isArray(v.cols) && Array.isArray(v.rows)) {
+      out[k] = v.rows.map((r) => { const o = {}; v.cols.forEach((c, i) => { o[c] = r[i]; }); return o; });
+    } else out[k] = v;
+  });
+  return out;
+}
+
 function profileKey(url, username) {
   return crypto.createHash('sha1').update(String(url).trim() + '|' + String(username).trim().toLowerCase()).digest('hex').slice(0, 12);
 }
@@ -58,7 +74,7 @@ class Store {
   applyPull(data) {
     this.db.run('BEGIN');
     try {
-      if (data.ref) { this.set('ref', data.ref); this.set('data_version', data.data_version); }
+      if (data.ref) { this.set('ref', expandRef(data.ref)); this.set('ref_format', 2); this.set('data_version', data.data_version); }
       if (data.meta) this.set('meta', data.meta);
       const up = this.db.prepare('INSERT OR REPLACE INTO procs (proc_id,fiscal_year,proc_no,status,subject,vendor_id,total_amount,updated_at,rev,json) VALUES (?,?,?,?,?,?,?,?,?,?)');
       let n = 0;
@@ -80,7 +96,8 @@ class Store {
   listProcs(opt) {
     opt = opt || {};
     const vend = {};
-    ((this.get('ref', {}) || {}).vendors || []).forEach((v) => { vend[v.vendor_id] = v.vendor_name + (v.branch ? ' สาขา ' + v.branch : ''); });
+    const vlist = (this.get('ref', {}) || {}).vendors;
+    (Array.isArray(vlist) ? vlist : []).forEach((v) => { vend[v.vendor_id] = v.vendor_name + (v.branch ? ' สาขา ' + v.branch : ''); });
     const where = [], args = [];
     if (opt.fy) { where.push("(fiscal_year=? OR proc_no='')"); args.push(String(opt.fy)); }
     if (opt.status) { where.push('status=?'); args.push(opt.status); }
@@ -117,4 +134,4 @@ class Store {
   destroy() { this.db.close(); for (const f of [this.file, this.file + '.tmp']) { try { fs.unlinkSync(f); } catch (e) { /* ไม่มีไฟล์ */ } } }
 }
 
-module.exports = { Store, profileKey };
+module.exports = { Store, profileKey, expandRef };

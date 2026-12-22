@@ -49,7 +49,9 @@ test('ลำดับเต็ม: ตั้งค่า → ล็อกอิ�
     assert.strictEqual(c.listProcs().length, 2);
     assert.strictEqual(c.listProcs()[0].proc_id, 'PR00002', 'ใหม่สุดก่อน');
     assert.strictEqual(c.listProcs()[0].vendor, 'ร้านทดสอบ');
-    assert.strictEqual(c.getProc('PR00001').items[0].item_name, 'โดรน');
+    assert.strictEqual(c.getProc('PR00001').items[0].description, 'โดรน');
+    assert.ok(Array.isArray(c.getRef().ref.vendors), 'ข้อมูลอ้างอิงแบบย่อถูกแปลงเป็นรายการ');
+    assert.strictEqual(c.getRef().ref.personnel[0].full_name, 'ครูทดสอบ หนึ่ง');
     assert.strictEqual(c.listProcs({ q: 'PR00001' }).length, 1);
     assert.strictEqual(c.listProcs({ status: 'requested' }).length, 1);
     c.shutdown();
@@ -68,6 +70,9 @@ test('ลำดับเต็ม: ตั้งค่า → ล็อกอิ�
     assert.strictEqual(r.ref, false, 'data_version เดิม ไม่ดึงข้อมูลอ้างอิงซ้ำ');
     m.st.dataVersion = 'v2';
     assert.strictEqual((await c2.sync()).ref, true, 'data_version เปลี่ยน ดึงข้อมูลอ้างอิงใหม่');
+    // เครื่องที่เคยใช้รุ่น 0.5.0 เก็บข้อมูลอ้างอิงแบบย่อไว้: ต้องดึงใหม่เองแม้ data_version เดิม
+    c2.store.set('ref_format', 1);
+    assert.strictEqual((await c2.sync()).ref, true, 'ข้อมูลอ้างอิงแบบเก่าในเครื่อง ดึงใหม่');
     c2.shutdown();
   } finally { await m.close(); }
 });

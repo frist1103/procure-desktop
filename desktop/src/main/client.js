@@ -130,7 +130,7 @@ class Client {
       const ping = await this._guard(() => this._gateway().call('ping'));
       const pd = ping.data || {};
       this._set({ warning: pd.warning || '', serverVersion: pd.version || this.state.serverVersion, user: pd.user || this.state.user });
-      const haveRef = !!this.store.get('ref', null);
+      const haveRef = !!this.store.get('ref', null) && this.store.get('ref_format', 1) === 2; // รุ่น 0.5.0 เก็บแบบย่อไว้ → ดึงใหม่
       const needRef = opt.full || !haveRef || String(this.store.get('data_version', '')) !== String(pd.data_version);
       const since = opt.full ? '' : stampMinus(this.store.get('last_server_time', ''), OVERLAP_SEC);
       const r = await this._guard(() => this._gateway().pull(since, needRef));

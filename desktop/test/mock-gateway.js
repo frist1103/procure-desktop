@@ -15,9 +15,13 @@ function createMock() {
     log: []
   };
   const proc = (id, upd, extra) => Object.assign({ proc_id: id, fiscal_year: '2570', proc_no: '', status: 'draft', subject: 'งานทดสอบ ' + id, vendor_id: 'V1', total_amount: 1000, updated_at: upd, rev: 1 }, extra || {});
-  st.procs.PR00001 = { proc: proc('PR00001', '2026-12-20 10:00:00', { proc_no: '13', status: 'requested' }), items: [{ proc_id: 'PR00001', item_name: 'โดรน', qty: 1 }], specs: [], committees: [], quotes: [] };
+  st.procs.PR00001 = { proc: proc('PR00001', '2026-12-20 10:00:00', { proc_no: '13', status: 'requested' }), items: [{ proc_id: 'PR00001', line_no: 1, description: 'โดรน', qty: 1, unit: 'ลำ', unit_price: 1000, amount: 1000 }], specs: [], committees: [{ proc_id: 'PR00001', kind: 'inspect', seq: 1, person_id: 'P1', role_label: 'ประธาน' }], quotes: [] };
   st.procs.PR00002 = { proc: proc('PR00002', '2026-12-21 11:00:00'), items: [], specs: [], committees: [], quotes: [] };
-  const ref = () => ({ level: 'staff', config: { school_name: 'โรงเรียนทดสอบ', fiscal_year_current: '2570' }, vendors: [{ vendor_id: 'V1', vendor_name: 'ร้านทดสอบ', branch: '' }], departments: [], items: [], personnel: [] });
+  const compact = (rows, cols) => ({ cols, rows: rows.map((r) => cols.map((c) => (r[c] === undefined ? '' : r[c]))) }); // เหมือน compact_ ใน Cache.gs
+  const ref = () => ({ level: 'staff', builtAt: '2026-12-22 09:00:00', config: { school_name: 'โรงเรียนทดสอบ', fiscal_year_current: '2570' },
+    vendors: compact([{ vendor_id: 'V1', vendor_name: 'ร้านทดสอบ', branch: '' }], ['vendor_id', 'vendor_name', 'branch', 'province']),
+    departments: compact([], ['dept_id', 'dept_name', 'dept_type']), items: compact([], ['item_code', 'cat_code', 'item_name', 'unit']),
+    personnel: compact([{ person_id: 'P1', full_name: 'ครูทดสอบ หนึ่ง' }], ['person_id', 'full_name', 'staff_type', 'position', 'position_title', 'dept', 'status']) });
   const meta = { version: '0.4.2', status: { draft: 'ร่าง', requested: 'ขอซื้อแล้ว', ordered: 'สั่งซื้อแล้ว', inspected: 'ตรวจรับแล้ว', issued: 'เบิกแล้ว', void: 'ยกเลิก' }, statusOrder: ['draft', 'requested', 'ordered', 'inspected', 'issued'] };
 
   const err = (code, message) => ({ ok: false, error: { code, message } });

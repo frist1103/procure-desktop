@@ -39,7 +39,7 @@ function render(s) {
   $('warn').textContent = s.warning || ''; $('warn').classList.toggle('hidden', !s.warning);
   if (s.error && !$('err').textContent) showErr(s.error);
   $('s-cancel').classList.toggle('hidden', !s.settings.gatewayUrl);
-  if (inMain) refreshMain();
+  if (inMain) refreshMain().catch((e) => showErr('แสดงรายการงานไม่ได้: ' + e.message));
 }
 
 async function refreshMain() {
@@ -64,7 +64,7 @@ async function renderList() {
     '<div class="s"><span>' + esc(r.proc_no ? 'เลขที่ ' + r.proc_no + '/' + r.fiscal_year : r.proc_id) + (r.vendor ? ' · ' + esc(r.vendor) : '') + '</span>' +
     '<span class="st ' + esc(r.status) + '">' + esc(st[r.status] || r.status) + '</span></div></div>').join('') || '<p class="muted">ไม่มีงาน</p>';
 }
-function nameOf(list, key, val, field) { const x = ((REF.ref && REF.ref[list]) || []).find((o) => String(o[key]) === String(val)); return x ? x[field] : ''; }
+function nameOf(list, key, val, field) { const l = REF.ref && REF.ref[list]; const x = (Array.isArray(l) ? l : []).find((o) => String(o[key]) === String(val)); return x ? x[field] : ''; }
 
 async function showProc(id) {
   selected = id; renderList();
@@ -109,9 +109,10 @@ $('f-must').onsubmit = (e) => {
 };
 $('btn-sync').onclick = () => busy('กำลังดึงข้อมูล…', () => run('sync', { full: false }));
 $('btn-logout').onclick = () => busy('กำลังออกจากระบบ…', async () => { selected = ''; $('detail').innerHTML = '<p class="muted">เลือกงานทางซ้ายเพื่อดูรายละเอียด</p>'; render(await run('logout')); });
-$('rows').onclick = (e) => { const r = e.target.closest('.r'); if (r) showProc(r.dataset.id); };
-let qt = null; $('q').oninput = () => { clearTimeout(qt); qt = setTimeout(renderList, 200); };
-$('f-status').onchange = renderList; $('f-fy').onchange = renderList;
+$('rows').onclick = (e) => { const r = e.target.closest('.r'); if (r) showProc(r.dataset.id).catch((er) => showErr('เปิดงานไม่ได้: ' + er.message)); };
+let qt = null; $('q').oninput = () => { clearTimeout(qt); qt = setTimeout(relist, 200); };
+const relist = () => renderList().catch((e) => showErr('แสดงรายการงานไม่ได้: ' + e.message));
+$('f-status').onchange = relist; $('f-fy').onchange = relist;
 document.addEventListener('keydown', (e) => { if (e.key === 'F5' && S.screen === 'main') $('btn-sync').click(); });
 setInterval(() => { if (S.screen === 'main' && !S.syncing) $('lastsync').textContent = timeAgo(S.lastSync); }, 30000);
 

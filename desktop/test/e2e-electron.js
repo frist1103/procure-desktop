@@ -36,7 +36,8 @@ app.whenReady().then(async () => {
     ok(true, 'เปลี่ยนรหัสแล้ว ดึงข้อมูลและแสดงรายการ 2 งาน');
     await js("document.querySelector('.r[data-id=\"PR00001\"]').click()");
     await until("document.getElementById('detail').textContent.includes('โดรน')", 'รายละเอียดงาน');
-    ok(await js("document.getElementById('detail').textContent.includes('ขอซื้อแล้ว')"), 'เปิดงาน PR00001 เห็นสถานะและรายการพัสดุ');
+    ok(await js("document.getElementById('detail').textContent.includes('ขอซื้อแล้ว') && document.getElementById('detail').textContent.includes('ครูทดสอบ หนึ่ง')"), 'เปิดงาน PR00001 เห็นสถานะ รายการพัสดุ และชื่อกรรมการ');
+    ok(await js("document.getElementById('err').classList.contains('hidden')"), 'ไม่มีข้อผิดพลาดค้างบนจอ');
     await wait(500); await shot('d2a-main');
     await js("document.getElementById('q').value='ทดสอบ PR00002'; document.getElementById('q').dispatchEvent(new Event('input'))");
     await until("document.querySelectorAll('.r').length===1", 'ค้นหา');
