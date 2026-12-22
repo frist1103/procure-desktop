@@ -116,6 +116,27 @@ $('f-status').onchange = relist; $('f-fy').onchange = relist;
 document.addEventListener('keydown', (e) => { if (e.key === 'F5' && S.screen === 'main') $('btn-sync').click(); });
 setInterval(() => { if (S.screen === 'main' && !S.syncing) $('lastsync').textContent = timeAgo(S.lastSync); }, 30000);
 
+// ---------- อัปเดตโปรแกรม ----------
+function renderUpdate(u) {
+  const show = { available: 'มีรุ่นใหม่ ' + u.version + ' พร้อมให้อัปเดต (ข้อมูลและการล็อกอินไม่หาย)', downloading: 'กำลังดาวน์โหลดรุ่น ' + u.version + ' … ' + u.percent + '%', ready: 'ดาวน์โหลดรุ่น ' + u.version + ' แล้ว กดเพื่อติดตั้งและเปิดโปรแกรมใหม่', error: u.message }[u.status];
+  $('upd').classList.toggle('hidden', !show);
+  $('upd-msg').textContent = show || '';
+  $('upd-btn').classList.toggle('hidden', !['available', 'ready', 'error'].includes(u.status));
+  $('upd-btn').textContent = u.status === 'ready' ? 'ติดตั้งและเปิดใหม่' : u.status === 'error' ? 'ลองอีกครั้ง' : 'อัปเดต';
+  $('upd-btn').dataset.st = u.status;
+  $('s-ver').textContent = u.current || '';
+  $('s-upd-msg').textContent = { checking: 'กำลังตรวจ…', latest: 'เป็นรุ่นล่าสุดแล้ว', available: 'มีรุ่นใหม่ ' + u.version, downloading: 'กำลังดาวน์โหลด ' + u.percent + '%', ready: 'พร้อมติดตั้งรุ่น ' + u.version, error: u.message, dev: u.message }[u.status] || '';
+}
+$('upd-btn').onclick = () => {
+  const st = $('upd-btn').dataset.st;
+  if (st === 'ready') run('updateInstall');
+  else if (st === 'error') run('updateCheck');
+  else run('updateDownload');
+};
+$('s-upd').onclick = () => run('updateCheck').then(renderUpdate).catch((e) => showErr(e.message));
+window.api.onUpdate(renderUpdate);
+run('updateState').then(renderUpdate).catch(() => {});
+
 window.api.onState(render);
 (async () => {
   run('appInfo').then((i) => { $('ver').textContent = 'รุ่น ' + i.version; }).catch(() => {});

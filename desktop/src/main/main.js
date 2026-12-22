@@ -3,6 +3,7 @@
 const { app, BrowserWindow, ipcMain, safeStorage, shell } = require('electron');
 const path = require('path');
 const { Client } = require('./client');
+const { setupUpdater } = require('./updater');
 
 let win = null;
 let client = null;
@@ -54,6 +55,11 @@ function boot(opt) {
   handle('listProcs', (opt) => client.listProcs(opt));
   handle('getProc', (id) => client.getProc(id));
   handle('getRef', () => client.getRef());
+  const upd = setupUpdater((u) => { if (win && !win.isDestroyed()) win.webContents.send('update', u); });
+  handle('updateState', () => upd.state());
+  handle('updateCheck', () => upd.check());
+  handle('updateDownload', () => upd.download());
+  handle('updateInstall', () => upd.install());
   handle('appInfo', () => ({ version: require('../../package.json').version, dataDir: client.dataDir }));
   createWindow();
   return win;

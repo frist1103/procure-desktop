@@ -16,7 +16,7 @@
 - `test/` ชุดทดสอบ: `npm test` (Node, ประตูจำลอง) และ `test/e2e-electron.js` (เปิดโปรแกรมจริงกับประตูจำลอง)
 
 ## สร้างไฟล์ติดตั้ง
-GitHub Actions `build-windows` (กดรันเอง หรือ push tag `v*`) → ไฟล์ .exe อยู่ใน Artifacts ของงานนั้น
+GitHub Actions `build-windows` (กดรันเอง) → ไฟล์ .exe อยู่ใน Artifacts; ติ๊ก publish เพื่อปล่อยเป็น Release ให้โปรแกรมที่ติดตั้งแล้วอัปเดตเองผ่านปุ่ม "อัปเดต" (เปลี่ยนเลข version ใน package.json ก่อนทุกครั้ง)
 ยังไม่ได้เซ็นรับรอง: ติดตั้งครั้งแรก Windows SmartScreen จะเตือน ให้กด More info → Run anyway
 
 ในโค้ดไม่มีรหัสผ่าน บัตรผ่าน กุญแจ API ลิงก์ประตู หรือข้อมูลบุคคล

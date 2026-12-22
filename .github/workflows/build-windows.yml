@@ -1,8 +1,14 @@
 name: build-windows
+# กดรันเอง: publish=true → สร้าง Release (โปรแกรมที่ติดตั้งแล้วจะเห็นอัปเดต) / false → ไฟล์ทดลองใน Artifacts เท่านั้น
 on:
   workflow_dispatch:
-  push:
-    tags: ['v*']
+    inputs:
+      publish:
+        description: 'ปล่อยเป็น Release ให้โปรแกรมอัปเดตได้'
+        type: boolean
+        default: false
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: windows-latest
@@ -13,6 +19,17 @@ jobs:
         with: { node-version: 22, cache: npm, cache-dependency-path: desktop/package-lock.json }
       - run: npm ci
       - run: npm test
-      - run: npx electron-builder --win nsis --x64 --publish never
+      - name: build
+        run: npx electron-builder --win nsis --x64 --publish ${{ inputs.publish && 'always' || 'never' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: check packaged dependencies
+        shell: bash
+        run: |
+          npx --yes @electron/asar list dist/win-unpacked/resources/app.asar > files.txt
+          grep -q 'node_modules/electron-updater/' files.txt
+          grep -q 'node_modules/sql.js/dist/sql-wasm.wasm' files.txt
+          grep -q 'src/main/updater.js' files.txt
+          echo packaged-ok
       - uses: actions/upload-artifact@v4
-        with: { name: procure-desktop-setup, path: desktop/dist/*.exe, retention-days: 30 }
+        with: { name: procure-desktop-setup, path: 'desktop/dist/*.exe', retention-days: 30 }
