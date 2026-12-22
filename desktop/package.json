@@ -1,7 +1,7 @@
 {
   "name": "procure-desktop",
   "productName": "ระบบจัดซื้อพัสดุ",
-  "version": "0.6.2",
+  "version": "0.7.0",
   "description": "โปรแกรมระบบจัดซื้อพัสดุและครุภัณฑ์ (Windows) — ต่อกับลิงก์ประตู Apps Script",
   "main": "src/main/main.js",
   "private": true,
@@ -11,8 +11,9 @@
     "dist": "electron-builder --win nsis --x64"
   },
   "dependencies": {
-    "sql.js": "1.13.0",
-    "electron-updater": "6.8.11"
+    "electron-updater": "6.8.11",
+    "jszip": "3.10.1",
+    "sql.js": "1.13.0"
   },
   "devDependencies": {
     "electron": "45.8.2",

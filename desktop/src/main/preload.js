@@ -5,6 +5,7 @@ contextBridge.exposeInMainWorld('api', {
   state: call('state'), start: call('start'), saveSettings: call('saveSettings'), login: call('login'),
   changePassword: call('changePassword'), sync: call('sync'), logout: call('logout'),
   listProcs: call('listProcs'), proc: call('proc'), discardErrors: call('discardErrors'), refRaw: call('refRaw'), getProc: call('getProc'), getRef: call('getRef'), appInfo: call('appInfo'),
+  docInfo: call('docInfo'), docChooseRoot: call('docChooseRoot'), docOpenRoot: call('docOpenRoot'), docSetPdf: call('docSetPdf'), docRefresh: call('docRefresh'),
   updateState: call('updateState'), updateCheck: call('updateCheck'), updateDownload: call('updateDownload'), updateInstall: call('updateInstall'),
   onUpdate: (fn) => ipcRenderer.on('update', (_e, u) => fn(u)),
   onState: (fn) => ipcRenderer.on('state', (_e, s) => fn(s))

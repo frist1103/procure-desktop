@@ -15,8 +15,15 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 app.whenReady().then(async () => {
   const m = createMock(); const url = await m.listen();
+  m.st.docAssets = await require('./fixtures/doc-assets').assets();
+  Object.assign(m.st.procs.PR00001.proc, { reason: 'ใช้ในงานสอน', project_name: 'โครงการทดสอบ', admin_group: 'วิชาการ', budget_amount: 5000, tor_order_no: '12', budget_source: 'เงินบำรุง',
+    delivery_days: 15, tor_memo_date: '2026-12-20', price_validity_days: 15, warranty_years: 1, repair_days: 7, budget_year: '2570', price_source: 'สืบราคาจากท้องตลาด', responsible_unit: 'งานพัสดุ' });
+  m.st.procs.PR00001.specs = [{ proc_id: 'PR00001', section: 'background', seq: 1, text: 'ความเป็นมา' }, { proc_id: 'PR00001', section: 'objective', seq: 1, text: 'เพื่อใช้' }, { proc_id: 'PR00001', section: 'spec', seq: 1, text: 'สเปก' }];
+  m.st.procs.PR00001.committees = m.st.procs.PR00001.committees.concat([1, 2, 3].map((n) => ({ proc_id: 'PR00001', kind: 'TOR', seq: n, person_id: 'P' + n, role_label: 'กรรมการ' })));
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'procure-e2e-'));
-  const win = boot({ dataDir: dir, secretBox: box, allowLocal: true });
+  const docRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'procure-e2e-docs-'));
+  const fakePdf = { convert: async (jobs) => { jobs.forEach((j) => fs.writeFileSync(j.dst, 'PDF')); return { ok: true, results: jobs.map((j) => ({ src: j.src, ok: true })) }; } };
+  const win = boot({ dataDir: dir, secretBox: box, allowLocal: true, docRoot, pdf: fakePdf });
   const js = (code) => win.webContents.executeJavaScript(code);
   const until = async (cond, label) => { for (let i = 0; i < 50; i++) { if (await js(cond)) return; await wait(100); } throw new Error('รอไม่สำเร็จ: ' + label); };
   const shot = async (name) => { try { const img = await win.webContents.capturePage(); fs.writeFileSync(path.join(shotDir, name + '.png'), img.toPNG()); } catch (e) { console.log('(จับภาพหน้าจอไม่ได้ในเครื่องนี้: ' + e.message + ')'); } };
@@ -42,6 +49,21 @@ app.whenReady().then(async () => {
     await until("document.getElementById('f-subject') && document.getElementById('f-subject').value.includes('PR00001')", 'ไปขั้นที่ 1');
     ok(await js("!!document.getElementById('ed-steps') && !!document.getElementById('act-save')"), 'เปิดงานในฟอร์ม 5 ขั้นของเว็บได้');
     await wait(500); await shot('d2b-editor');
+    // D2c: ออกเอกสารขั้นที่ 1 ในเครื่อง
+    await js("document.getElementById('act-gen').click()");
+    await until("document.body.innerText.includes('สร้างเอกสารแล้ว')", 'ผลการออกเอกสาร');
+    const fy = path.join(docRoot, 'ปีงบประมาณ 2570');
+    const jobDir = fs.existsSync(fy) ? fs.readdirSync(fy).map((n) => path.join(fy, n))[0] : '';
+    const torFiles = jobDir && fs.existsSync(path.join(jobDir, '1 กำหนด TOR')) ? fs.readdirSync(path.join(jobDir, '1 กำหนด TOR')) : [];
+    ok(torFiles.filter((n) => /\.docx$/.test(n)).length === 3 && torFiles.filter((n) => /\.pdf$/.test(n)).length === 3, 'ออกเอกสารขั้น 1 ในเครื่อง ได้ Word 3 ไฟล์และ PDF 3 ไฟล์ (' + path.basename(jobDir || '-') + ')');
+    ok(await js("document.body.innerText.includes('ได้ไฟล์ Word และ PDF แล้ว')"), 'หน้าต่างผลบอกว่าได้ Word และ PDF');
+    await shot('d2c-generated');
+    await js("document.querySelector('.modal button.primary').click()");
+    await until("document.body.innerText.includes('ส่งขึ้น Drive แล้ว 3 ไฟล์')", 'ส่งขึ้น Drive');
+    ok((m.st.uploads || []).length === 3 && m.st.uploads.every((x) => /\.pdf$/.test(x.file_name)), 'ส่งชุดเอกสารขึ้น Drive ของงาน (ส่ง PDF)');
+    await js("document.querySelector('.modal button').click()");
+    await wait(300);
+    ok(await js("document.getElementById('page-proc').innerText.includes('ออกล่าสุด')"), 'แผงข้างแสดงเอกสารที่ออกล่าสุด');
     // แก้ชื่องานแล้วบันทึก (ออนไลน์)
     const typeSubject = (t) => js(`(function(){var e=document.getElementById('f-subject'); e.value=${JSON.stringify(t)}; e.dispatchEvent(new Event('input',{bubbles:true})); e.dispatchEvent(new Event('change',{bubbles:true}));})()`);
     await typeSubject('งานทดสอบ PR00001 แก้จากโปรแกรม');

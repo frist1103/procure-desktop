@@ -23,7 +23,7 @@ test('หน้างานจัดซื้อ: meta, รายการ, เ�
     const g = await call('apiProcGet', 'PR00001', { hist: true });
     assert.strictEqual(g.vendor.vendor_name, 'ร้านทดสอบ'); assert.ok(g.canEdit); assert.strictEqual(g.canVoid, false);
     assert.strictEqual(g.hist['N:โดรน'].price, 1000);
-    await assert.rejects(call('apiProcGenerate', 'PR00001', 2), /D2c/);
+    await assert.rejects(call('apiProcGenerate', 'PR00001', 2), /ยังขาดข้อมูล|ดึงแม่แบบ|โฟลเดอร์เก็บเอกสาร/);
   } finally { c.shutdown(); await m.close(); }
 });
 

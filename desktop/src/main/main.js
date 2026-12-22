@@ -1,6 +1,8 @@
 'use strict';
 /** main.js — หน้าต่างโปรแกรม + ช่องทางคุยกับหน้าจอ (IPC) */
-const { app, BrowserWindow, ipcMain, safeStorage, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, safeStorage, shell, dialog } = require('electron');
+const fs = require('fs');
+const { fileURLToPath } = require('url');
 const path = require('path');
 const { Client } = require('./client');
 const { setupUpdater } = require('./updater');
@@ -24,8 +26,23 @@ function createWindow() {
   });
   win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
   // ลิงก์ภายนอก (เช่น ไฟล์ใน Drive) เปิดในเบราว์เซอร์ ไม่เปิดในโปรแกรม
-  win.webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\//.test(url)) shell.openExternal(url); return { action: 'deny' }; });
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https:\/\//.test(url)) shell.openExternal(url);
+    else if (/^file:\/\//.test(url)) openLocal(url);
+    return { action: 'deny' };
+  });
   win.webContents.on('will-navigate', (e) => e.preventDefault());
+}
+
+/** เปิดไฟล์/โฟลเดอร์เอกสารในเครื่อง — เฉพาะที่อยู่ในโฟลเดอร์เอกสารของโปรแกรม และเป็น .docx/.pdf หรือโฟลเดอร์ */
+function openLocal(url) {
+  try {
+    const p = path.resolve(fileURLToPath(url));
+    const root = path.resolve(client.docs.root());
+    const inside = p === root || p.toLowerCase().startsWith(root.toLowerCase() + path.sep);
+    if (!inside || !fs.existsSync(p)) return;
+    if (fs.statSync(p).isDirectory() || /\.(docx|pdf)$/i.test(p)) shell.openPath(p);
+  } catch (e) { /* ลิงก์ไม่ถูกต้อง */ }
 }
 
 /** ห่อทุกคำสั่ง: ส่งกลับ {ok, data} หรือ {ok:false, error:{code,message}} (IPC ส่ง error แบบมีรหัสตรง ๆ ไม่ได้) */
@@ -43,6 +60,8 @@ function boot(opt) {
     dataDir: opt.dataDir || path.join(app.getPath('userData'), 'data'),
     secretBox: opt.secretBox || secretBox,
     allowLocal: !!opt.allowLocal && !app.isPackaged,
+    docRoot: opt.docRoot || path.join(app.getPath('documents'), 'ระบบจัดซื้อพัสดุ'),
+    pdf: opt.pdf,
     onState: (s) => { if (win && !win.isDestroyed()) win.webContents.send('state', s); }
   });
   handle('state', () => client.getState());
@@ -63,6 +82,20 @@ function boot(opt) {
   handle('updateCheck', () => upd.check());
   handle('updateDownload', () => upd.download());
   handle('updateInstall', () => upd.install());
+  handle('docInfo', () => {
+    const a = client.docs.assets();
+    return { root: client.docs.root(), pdf: client.settings.pdf !== false,
+      templates: a ? a.templates.filter((t) => t.b64).length : 0, at: a ? a.at : 0 };
+  });
+  handle('docChooseRoot', async () => {
+    const r = await dialog.showOpenDialog(win, { title: 'เลือกโฟลเดอร์เก็บเอกสาร', defaultPath: client.docs.root(), properties: ['openDirectory', 'createDirectory'] });
+    if (r.canceled || !r.filePaths[0]) return null;
+    await client.saveSettings({ docRoot: r.filePaths[0] });
+    return client.docs.root();
+  });
+  handle('docOpenRoot', () => { const d = client.docs.root(); fs.mkdirSync(d, { recursive: true }); return shell.openPath(d); });
+  handle('docSetPdf', (v) => client.saveSettings({ pdf: !!v }));
+  handle('docRefresh', () => client.docs.refreshAssets().then((a) => a.templates.filter((t) => t.b64).length));
   handle('appInfo', () => ({ version: require('../../package.json').version, dataDir: client.dataDir }));
   createWindow();
   // ตรวจอัปเดตหลังหน้าจอพร้อม (ก่อนนี้ตรวจก่อนหน้าจอพร้อม แถบแจ้งอาจไม่ขึ้น)

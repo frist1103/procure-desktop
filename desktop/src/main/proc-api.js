@@ -40,7 +40,15 @@ class ProcApi {
       apiProcConfirm: (p, step) => this.confirm(p, step),
       apiProcVoid: (id, reason) => this.voidJob(id, reason),
       apiProcLog: () => { throw new GatewayError('NOT_YET', 'ประวัติของงานดูได้ในเว็บไปก่อน (โปรแกรมยังดึงประวัติไม่ได้)'); },
-      apiProcGenerate: () => { throw new GatewayError('NOT_YET', 'ออกเอกสารในโปรแกรมจะมาในรอบ D2c — ตอนนี้ออกเอกสารจากเว็บได้'); },
+      apiProcGenerate: (id, which) => {
+        if (!this.canWrite()) throw new GatewayError('FORBIDDEN', 'บัญชีนี้ออกเอกสารไม่ได้');
+        return this.c.docs.generate(id, which, this.realId(id));
+      },
+      apiProcUploadDocs: (id, keys) => {
+        if (!this.canWrite()) throw new GatewayError('FORBIDDEN', 'บัญชีนี้ส่งเอกสารไม่ได้');
+        if (this.realId(id).charAt(0) === 'L') throw new GatewayError('FAILED', 'งานนี้ยังไม่ได้ส่งขึ้นเซิร์ฟเวอร์ — กดดึงข้อมูลให้ส่งก่อน แล้วค่อยส่งเอกสาร');
+        return this.c.docs.upload(this.realId(id), keys || []);
+      },
       apiProcAddDepartment: () => { throw new GatewayError('NOT_YET', 'เพิ่มหน่วยงานใหม่ทำในเว็บไปก่อน แล้วกด "ดึงข้อมูล" ในโปรแกรม'); },
       apiProcSaveVendor: () => { throw new GatewayError('NOT_YET', 'เพิ่ม/แก้ผู้ขายทำในเว็บไปก่อน แล้วกด "ดึงข้อมูล" ในโปรแกรม'); }
     }[name];
@@ -67,8 +75,13 @@ class ProcApi {
     const p = d.proc;
     const vendor = p.vendor_id ? (this.ref().vendors || []).find((v) => v.vendor_id === p.vendor_id) || null : null;
     const out = { proc: p, items: d.items || [], specs: d.specs || [], committees: d.committees || [], quotes: d.quotes || [], vendor,
-      docs: d.docs || {}, canEdit: this.canEdit(p.status), canVoid: (this.has('head') || this.has('admin')) && p.status !== 'void',
+      docs: Object.assign({}, d.docs || {}), canEdit: this.canEdit(p.status), canVoid: (this.has('head') || this.has('admin')) && p.status !== 'void',
       folderUrl: p.folder_id ? 'https://drive.google.com/drive/folders/' + p.folder_id : '' };
+    const local = this.c.docs ? this.c.docs.localDocs(p.proc_id) : null;
+    if (local) {
+      Object.keys(local).forEach((k) => { if (k.charAt(0) !== '_') out.docs[k] = local[k]; });
+      if (local._folder) out.folderUrl = require('url').pathToFileURL(local._folder).href;
+    }
     if (opt.log !== false) out.log = [];
     if (opt.hist) out.hist = this.priceHistory();
     if (opt.meta) out.meta = this.store.get('meta', null);

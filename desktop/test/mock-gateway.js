@@ -83,6 +83,16 @@ function createMock() {
         d.proc.rev += 1;
         return { ok: true, data: { proc: d.proc, confirmed: true, missing: [] } };
       }
+      case 'upload': {
+        st.uploads = (st.uploads || []).concat([{ proc_id: req.proc_id, form_key: req.form_key, file_name: req.file_name, size: Buffer.from(req.b64 || '', 'base64').length }]);
+        return { ok: true, data: { file_id: 'F' + st.uploads.length, folder_id: 'FOLDER1', name: req.file_name } };
+      }
+      case 'doc_assets': {
+        if (!st.docAssets) return err('UNKNOWN_ACTION', 'ไม่รู้จักคำสั่ง "doc_assets"');
+        st.docAssetCalls = (st.docAssetCalls || 0) + 1;
+        const have = req.have || {}, d = st.docAssets;
+        return { ok: true, data: Object.assign({}, d, { templates: d.templates.map((t) => (have[t.form_key] === t.rev ? Object.assign({}, t, { b64: undefined }) : t)) }) };
+      }
       case 'void': {
         if (!u.roles.some((r) => ['head', 'admin'].includes(r))) return err('FAILED', 'ต้องเป็นหัวหน้าเจ้าหน้าที่หรือผู้ดูแลระบบ');
         const d = st.procs[req.proc_id]; d.proc.status = 'void'; d.proc.void_reason = req.reason; d.proc.rev += 1; st.now += 1000; d.proc.updated_at = stamp(st.now);

@@ -919,7 +919,7 @@
       return '<div><div class="f"><span><b>' + f + '</b> ' + esc(name) + '</span>' + (m.length ? '<span class="no">ขาด ' + m.length + '</span>' : (wait.length ? '<span class="muted small">รอเลขที่</span>' : '<span class="ok">✓ พร้อม</span>')) + '</div>' +
         (m.length ? '<ul>' + m.map(function (x) { return '<li><a data-goto="' + esc(x.key) + '" data-step="' + x.step + '">' + esc(x.label) + (x.step !== E.step ? ' (ขั้นที่ ' + x.step + ')' : '') + '</a></li>'; }).join('') + '</ul>' : '') +
         (wait.length ? '<div class="muted small">ⓘ ' + esc(wait.map(function (x) { return AUTO[x.key]; }).join(' · ')) + '</div>' : '') +
-        (d ? '<div class="doc muted small">ออกล่าสุด ' + esc(String(d.created_at).slice(0, 16)) + ' · <a target="_blank" href="https://drive.google.com/file/d/' + esc(d.file_id) + '/view">เปิดไฟล์</a></div>' : '') + '</div>';
+        (d ? '<div class="doc muted small">ออกล่าสุด ' + esc(String(d.created_at).slice(0, 16)) + ' · <a target="_blank" href="' + esc(d.url || ('https://drive.google.com/file/d/' + d.file_id + '/view')) + '">เปิดไฟล์</a>' + (d.pdf_url ? ' · <a target="_blank" href="' + esc(d.pdf_url) + '">PDF</a>' : '') + '</div>' : '') + '</div>';
     }).join('') + '</div>';
     html += '<div class="sec" style="margin:0"><h4 style="margin:0 0 6px">ทั้งชุด</h4><p class="muted small" style="margin:0 0 8px">ออกเอกสารทุกแบบที่ข้อมูลครบ พร้อมไฟล์ "ชุดรวม" สำหรับพิมพ์ทีเดียว</p>' +
       (canWrite() && E.data.proc.status !== 'void' ? '<button class="btn small" id="gen-all"' + (E.isNew ? ' disabled title="บันทึกก่อน"' : '') + '>📚 รวมเล่มทั้งชุด</button>' : '') +
@@ -1091,10 +1091,19 @@
       var J = E;
       run('apiProcGenerate', J.data.proc.proc_id, which).then(function (r) {
         busyOff(); genBusy = false;
-        var list = r.files.map(function (f) { return '<li><a target="_blank" href="' + esc(f.url) + '">' + esc(f.name) + '</a>' + (f.missing.length ? ' <span class="muted">(ไม่มีค่า: ' + esc(f.missing.join(', ')) + ')</span>' : '') + '</li>'; }).join('') +
+        var list = r.files.map(function (f) { return '<li><a target="_blank" href="' + esc(f.url) + '">' + esc(f.name) + '</a>' + (f.pdf_url ? ' · <a target="_blank" href="' + esc(f.pdf_url) + '">PDF</a>' : '') + (f.missing.length ? ' <span class="muted">(ไม่มีค่า: ' + esc(f.missing.join(', ')) + ')</span>' : '') + '</li>'; }).join('') +
           (r.combined ? '<li><a target="_blank" href="' + esc(r.combined.url) + '"><b>' + esc(r.combined.name) + '</b></a></li>' : '');
         modal({ title: '✓ สร้างเอกสารแล้ว', wide: true, html: '<ul>' + list + '</ul><p><a class="btn small" target="_blank" href="' + esc(r.folderUrl) + '">📁 เปิดโฟลเดอร์เอกสารของงานนี้</a></p>' +
-          '<p class="muted small">ไฟล์เป็น Word (.docx) — เปิดด้วย Microsoft Word ตรวจทาน แล้วเลือก "บันทึกเป็น PDF" เพื่อพิมพ์/ส่งต่อ · ถ้าออกซ้ำ ฉบับเดิมจะอยู่ในโฟลเดอร์ "ฉบับก่อนหน้า"</p>' });
+          '<p class="muted small">' + esc(r.note || 'ไฟล์เป็น Word (.docx) — เปิดด้วย Microsoft Word ตรวจทาน แล้วเลือก "บันทึกเป็น PDF" เพื่อพิมพ์/ส่งต่อ') + ' · ถ้าออกซ้ำ ฉบับเดิมจะอยู่ในโฟลเดอร์ "ฉบับก่อนหน้า"</p>',
+          buttons: r.local ? [{ label: 'ปิด', value: false }, { label: '☁ ส่งชุดนี้ขึ้น Drive ของงาน', value: 'up', cls: 'primary' }] : undefined }).then(function (v) {
+          if (v !== 'up') return;
+          busyOn('กำลังส่งเอกสารขึ้น Drive…', 'ส่ง PDF ถ้ามี ไม่งั้นส่งไฟล์ Word');
+          run('apiProcUploadDocs', J.data.proc.proc_id, r.files.map(function (f) { return f.form_key; }).concat(r.combined ? ['_combined'] : [])).then(function (u) {
+            busyOff();
+            if (J === E && u.folderUrl) { J.folderUrl = J.folderUrl || u.folderUrl; if (u.folderId) J.data.proc.folder_id = u.folderId; renderTop(); }
+            modal({ title: '✓ ส่งขึ้น Drive แล้ว ' + u.count + ' ไฟล์', html: '<p><a class="btn small" target="_blank" href="' + esc(u.folderUrl) + '">📁 เปิดโฟลเดอร์ของงานใน Drive</a></p>' });
+          }).catch(function (e) { busyOff(); toast(e.message, true); });
+        });
         // ใช้ผลที่ได้กลับมาเลย ไม่ต้องเปิดงานใหม่ทั้งงาน
         if (J === E) {
           Object.keys(r.docs || {}).forEach(function (k) { J.docs[k] = r.docs[k]; });

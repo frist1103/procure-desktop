@@ -65,7 +65,19 @@ function openSettings() {
   settingsOpen = true;
   $('s-url').value = S.settings.gatewayUrl || ''; $('s-device').value = S.settings.deviceName || ''; $('s-clear').checked = !!S.settings.clearOnLogout;
   render(S);
+  showDocInfo();
 }
+async function showDocInfo(msg) {
+  try {
+    const d = await run('docInfo');
+    $('d-root').textContent = d.root; $('d-pdf').checked = d.pdf;
+    $('d-msg').textContent = msg || (d.templates ? 'มีแม่แบบในเครื่อง ' + d.templates + ' แบบ' : 'ยังไม่มีแม่แบบในเครื่อง (จะดึงให้ตอนออกเอกสารครั้งแรก)');
+  } catch (e) { $('d-msg').textContent = e.message; }
+}
+$('d-choose').onclick = () => run('docChooseRoot').then(() => showDocInfo()).catch((e) => showErr(e.message));
+$('d-open').onclick = () => run('docOpenRoot').catch((e) => showErr(e.message));
+$('d-pdf').onchange = () => run('docSetPdf', $('d-pdf').checked).then(() => showDocInfo()).catch((e) => showErr(e.message));
+$('d-refresh').onclick = () => busy('กำลังดึงแม่แบบเอกสาร…', async () => { const n = await run('docRefresh'); showDocInfo('ดึงแม่แบบแล้ว ' + n + ' แบบ'); });
 $('s-save').onclick = () => busy('กำลังทดสอบลิงก์ประตู…', async () => {
   const s = await run('saveSettings', { gatewayUrl: $('s-url').value.trim(), deviceName: $('s-device').value.trim() || S.settings.deviceName, clearOnLogout: $('s-clear').checked });
   settingsOpen = false; render(s);
