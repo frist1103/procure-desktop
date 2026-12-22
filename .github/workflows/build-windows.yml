@@ -19,6 +19,14 @@ jobs:
         with: { node-version: 22, cache: npm, cache-dependency-path: desktop/package-lock.json }
       - run: npm ci
       - run: npm test
+      - name: create release first (กัน electron-builder สร้างซ้อนกันตอนอัปโหลดหลายไฟล์)
+        if: ${{ inputs.publish }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VER=$(node -p "require('./package.json').version")
+          gh release view "v$VER" >/dev/null 2>&1 || gh release create "v$VER" --target "$GITHUB_SHA" --title "v$VER" --notes "ระบบจัดซื้อพัสดุ รุ่น $VER"
       - name: build
         run: npx electron-builder --win nsis --x64 --publish ${{ inputs.publish && 'always' || 'never' }}
         env:
