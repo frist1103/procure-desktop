@@ -147,10 +147,12 @@ class Client {
       await this.proc.flush();
       const haveRef = !!this.store.get('ref_raw', null) && this.store.get('ref_format', 1) === 3; // รุ่นก่อน 0.6.1 ยังไม่ได้เก็บฉบับที่หน้างานจัดซื้อใช้ → ดึงใหม่
       const needRef = opt.full || !haveRef || String(this.store.get('data_version', '')) !== String(pd.data_version);
-      const since = opt.full ? '' : stampMinus(this.store.get('last_server_time', ''), OVERLAP_SEC);
+      // รุ่น 0.8.1 ขึ้นไปรับงานที่กรรมการไม่ใช่ 3 คนได้ครบ → ครั้งแรกหลังอัปเดตดึงทุกงานใหม่ 1 รอบ
+      const since = opt.full || !this.store.get('pull_cmte_flex', 0) ? '' : stampMinus(this.store.get('last_server_time', ''), OVERLAP_SEC);
       const r = await this._guard(() => this._gateway().pull(since, needRef));
       const n = this.store.applyPull(r.data, this.proc.pendingIds());
       this.store.set('last_server_time', r.data.server_time || r.serverTime);
+      this.store.set('pull_cmte_flex', 1);
       const now = new Date().toISOString();
       this.store.set('last_sync', now);
       this.store.save();

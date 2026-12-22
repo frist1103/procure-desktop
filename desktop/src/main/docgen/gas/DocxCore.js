@@ -86,6 +86,36 @@ function docxExpandLoop_(xml, name, items) {
   return xml;
 }
 
+/**
+ * ที่นั่งกรรมการเพิ่มลดได้: แม่แบบมีแถวของคนที่ 1, 2 และ 3 (คนสุดท้าย) อยู่แล้ว เช่น {{tor1_first}} {{tor2_first}} {{tor3_first}}
+ * seats = { tor: จำนวนคน, ic: จำนวนคน } → มากกว่า 3 คัดลอกแถวคนที่ 2 ต่อท้าย (ป้าย tor2x3, tor2x4, …), น้อยกว่า 3 ลบแถวที่เกิน
+ * จำนวน 3 ไม่แตะแม่แบบเลย
+ */
+function docxSeats_(xml, seats) {
+  Object.keys(seats || {}).forEach(function (key) {
+    var n = Number(seats[key]);
+    if (!(n >= 1) || n === 3) return;
+    var each = function (seat, fn) { // ทุกแถวที่มีป้ายของที่นั่งนี้
+      var mark = '{{' + key + seat + '_', from = 0, pos;
+      while ((pos = xml.indexOf(mark, from)) >= 0) {
+        var row = docxEnclosing_(xml, 'w:tr', pos);
+        if (!row) { from = pos + mark.length; continue; }
+        var out = fn(xml.substring(row.start, row.end));
+        xml = xml.substring(0, row.start) + out + xml.substring(row.end);
+        from = row.start + out.length;
+      }
+    };
+    if (n < 3) each(2, function () { return ''; });
+    if (n < 2) each(3, function () { return ''; });
+    if (n > 3) each(2, function (row) {
+      var out = row;
+      for (var i = 3; i < n; i++) out += row.split('{{' + key + '2_').join('{{' + key + '2x' + i + '_');
+      return out;
+    });
+  });
+  return xml;
+}
+
 /** แถวเติมความสูงตาราง: ctx.key = จำนวนบรรทัดว่าง; 0 = ลบทั้งแถว (ตารางสูงพอดีรายการ) */
 function docxExpandFillers_(xml, ctx) {
   var re = /\{\{#filler ([A-Za-z0-9_]+)\}\}/;
@@ -117,6 +147,7 @@ function docxApplyDigits_(xml, style) {
  */
 function docxFillXml(xml, ctx, style) {
   var loops = ctx.loops || {};
+  xml = docxSeats_(xml, ctx.seats);
   Object.keys(loops).forEach(function (name) { xml = docxExpandLoop_(xml, name, loops[name]); });
   xml = docxExpandFillers_(xml, ctx);
   var missing = {};

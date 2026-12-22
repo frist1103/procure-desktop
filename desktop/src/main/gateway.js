@@ -71,7 +71,7 @@ class Gateway {
   me() { return this.call('me'); }
   logout() { return this.call('logout'); }
   changePassword(oldPw, newPw) { return this.call('change_password', { old_password: oldPw, new_password: newPw }); }
-  pull(since, withRef) { return this.call('pull', { since: since || '', include: { ref: withRef !== false } }); }
+  pull(since, withRef) { return this.call('pull', { since: since || '', include: { ref: withRef !== false, cmte_flex: 1 } }); }
 }
 
 module.exports = { Gateway, GatewayError, isGatewayUrl, SESSION_DEAD };

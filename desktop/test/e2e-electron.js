@@ -165,6 +165,25 @@ app.whenReady().then(async () => {
     await until("document.querySelector('.modal') && document.querySelector('.modal').innerText.includes('ได้เลขคำสั่งผู้ตรวจรับ')", 'ยืนยันขั้น 3');
     ok(m.st.procs.PR00001.proc.status === 'ordered' && await js("document.querySelector('.p-card.on').dataset.id==='PR00001' && document.querySelector('.p-card.on').innerText.includes('สั่งซื้อแล้ว')"), 'ยืนยันแล้วได้เลข งานเดิมยังเปิดอยู่ และรายการซ้ายเปลี่ยนสถานะ');
     await js("[...document.querySelectorAll('.modal .btn')].find(b=>b.textContent==='ภายหลัง').click()");
+    // กรรมการเพิ่มลดได้: 3 → 4 → 3 → คนเดียว → บันทึก → เปิดใหม่ยังเป็นคนเดียว
+    await click('#ed-steps [data-step="3"]'); await wait(200);
+    const roles = () => js("[...document.querySelectorAll('#sec-ic3 .slot .role')].map(e=>e.textContent.replace('*','').trim())");
+    ok((await roles()).length === 3, 'ผู้ตรวจรับปกติ 3 คน');
+    await click('[data-cmadd="INSPECT"]'); await wait(100);
+    ok((await roles()).join('|') === '1. ประธานกรรมการ|2. กรรมการ|3. กรรมการ|4. กรรมการและเลขานุการ' && await js("document.querySelector('#sec-ic3 input[data-i=\"2\"]').value===''"), 'เพิ่มกรรมการ: ช่องใหม่แทรกก่อนเลขานุการ');
+    await shot('cmte-4');
+    await click('[data-cmrm="INSPECT"][data-i="2"]'); await wait(100);
+    ok((await roles()).length === 3 && !(await js("!!document.querySelector('[data-cmrm]')")), 'ลบแล้วกลับเป็น 3 คน และลบต่ำกว่า 3 ไม่ได้');
+    await click('[data-cmset="INSPECT"]'); await wait(100);
+    ok((await roles()).join('|') === '1. ผู้ตรวจรับพัสดุ', 'ใช้คนเดียว');
+    await shot('cmte-1');
+    await js("document.getElementById('act-save').click()");
+    for (let i = 0; i < 50 && m.st.procs.PR00001.committees.filter((c) => c.kind === 'INSPECT').length !== 1; i++) await wait(100);
+    ok(m.st.procs.PR00001.committees.some((c) => c.kind === 'INSPECT' && c.role_label === 'ผู้ตรวจรับพัสดุ'), 'บันทึกผู้ตรวจรับคนเดียวถึงเซิร์ฟเวอร์');
+    await click('.p-card[data-id="PR00002"]'); await until("document.getElementById('ed-h').textContent.includes('PR00002')", 'ไปงานอื่น');
+    await click('.p-card[data-id="PR00001"]'); await until("document.querySelector('.p-card.on').dataset.id==='PR00001' && !document.getElementById('ed-h').textContent.includes('PR00002')", 'กลับมา');
+    await click('#ed-steps [data-step="3"]'); await wait(200);
+    ok((await roles()).length === 1, 'เปิดใหม่ยังเป็นคนเดียว');
     // อัปเดต: ดาวน์โหลดเบื้องหลัง → เด้งถาม → ไว้ทีหลัง = แถบ "ติดตั้งตอนปิดโปรแกรม"
     win.webContents.send('update', { status: 'downloading', version: '9.9.9', percent: 40, current: '0.6.2' });
     await until("document.getElementById('upd-msg').textContent.includes('เบื้องหลัง')", 'แถบดาวน์โหลดเบื้องหลัง');

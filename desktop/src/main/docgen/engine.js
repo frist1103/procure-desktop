@@ -138,4 +138,7 @@ async function generate(data, templates, opt) {
   return { folder, style, files, combined };
 }
 
-module.exports = { generate, makeData, prefix, safeName, STEP_FOLDERS, core };
+/** ผู้กำหนด TOR / ผู้ตรวจรับ ครบทุกที่นั่งไหม (กติกาเดียวกับเว็บ อยู่ใน gas/DocContext.js) */
+function committeeComplete(kind, rows) { return core().committeeComplete(kind, rows); }
+
+module.exports = { generate, makeData, prefix, safeName, STEP_FOLDERS, core, committeeComplete };

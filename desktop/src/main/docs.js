@@ -70,7 +70,7 @@ class Docs {
     const meta = this.store.get('meta', {}) || {};
     const rules = meta.rules || {}, special = meta.special || {};
     const P = data.proc || {};
-    const cmte = (kind) => { const ids = {}; (data.committees || []).forEach((c) => { if (c.kind === kind && nz(c.person_id)) ids[c.seq] = 1; }); return ids[1] && ids[2] && ids[3]; };
+    const cmte = (kind) => engine.committeeComplete(kind, data.committees || []);
     const spec = (s) => (data.specs || []).some((x) => x.section === s && nz(x.text));
     const fn = {
       '@tor3': () => cmte('TOR'), '@ic3': () => cmte('INSPECT'),

@@ -43,6 +43,36 @@ function ctxLines_(text, perLine) {
   }, 0);
 }
 
+/**
+ * กติกาจำนวนกรรมการ (ใช้ร่วมกันทั้งตอนออกเอกสารและตอนตรวจข้อมูลครบ)
+ * ใช้ได้: 1 คน (ไม่เป็นคณะกรรมการ) หรือ 3 คนขึ้นไป — ระเบียบฯ พ.ศ. 2560 ข้อ 21 และข้อ 26
+ * หน้าที่เก็บใน role_label: คนเดียว = "ผู้…", ตั้งแต่ 3 คน คนแรก = ประธานกรรมการ คนสุดท้าย = กรรมการและเลขานุการ
+ */
+var COMMITTEE_MAX = 15;
+function committeeRole(kind, i, n) {
+  if (n === 1) return kind === 'TOR' ? 'ผู้กำหนด TOR' : 'ผู้ตรวจรับพัสดุ';
+  return i === 1 ? 'ประธานกรรมการ' : (i === n ? 'กรรมการและเลขานุการ' : 'กรรมการ');
+}
+
+/** จำนวนที่นั่งของชุดนี้: ปกติ 3, คนเดียวเมื่อหน้าที่ขึ้นต้นด้วย "ผู้", มากกว่า 3 ตามเลขลำดับสูงสุด */
+function committeeSize(kind, rows) {
+  var max = 0, single = false;
+  (rows || []).forEach(function (r) {
+    if (r.kind !== kind || !ctxStr_(r.person_id)) return;
+    max = Math.max(max, ctxNum_(r.seq));
+    if (ctxNum_(r.seq) === 1 && /^ผู้/.test(ctxStr_(r.role_label))) single = true;
+  });
+  return max === 1 && single ? 1 : Math.max(3, max);
+}
+
+/** ครบทุกที่นั่งไหม (มากกว่า 3 คน ที่นั่งสุดท้ายต้องเป็นเลขานุการ กันกรณีเว้นช่องท้ายไว้) */
+function committeeComplete(kind, rows) {
+  var n = committeeSize(kind, rows), at = {};
+  (rows || []).forEach(function (r) { if (r.kind === kind && ctxStr_(r.person_id)) at[ctxNum_(r.seq)] = ctxStr_(r.role_label) || ' '; });
+  for (var i = 1; i <= n; i++) if (!at[i]) return false;
+  return n <= 3 || /เลขานุการ/.test(at[n]);
+}
+
 function buildDocContext(data) {
   var P = data.proc || {}, cfg = data.config || {}, people = data.people || {};
   var ctx = {};
@@ -184,14 +214,24 @@ function buildDocContext(data) {
     spec: sec('spec').map(function (x) { return { text: ctxStr_(x.text) }; })
   };
 
-  // ---------- คณะกรรมการ (3 ที่นั่ง) และผู้เบิก
+  // ---------- คณะกรรมการ (ปกติ 3 คน เพิ่มลดได้) และผู้เบิก
+  // ป้ายในแม่แบบ: คนที่ 1 = {key}1, คนกลาง = {key}2, {key}2x3, …, คนสุดท้าย = {key}3
+  ctx.seats = {};
   ['TOR', 'INSPECT'].forEach(function (kind) {
     var key = kind === 'TOR' ? 'tor' : 'ic';
     var rows = (data.committees || []).filter(function (c) { return c.kind === kind; });
-    for (var i = 1; i <= 3; i++) {
+    var n = committeeSize(kind, rows);
+    ctx.seats[key] = n;
+    for (var i = 1; i <= n; i++) {
       var c = rows.filter(function (r) { return ctxNum_(r.seq) === i; })[0];
-      ctxPerson_(ctx, key + i, c ? person(c.person_id) : null);
+      var k = key + (i === 1 ? '1' : i === n ? '3' : i === 2 ? '2' : '2x' + i);
+      ctxPerson_(ctx, k, c ? person(c.person_id) : null);
+      if (n === 3) continue; // 3 คน: ใช้เลขที่และชื่อหน้าที่ที่พิมพ์ไว้ในแม่แบบ
+      ctx[k + '_no'] = String(i);
+      ctx[k + '_role'] = committeeRole(kind, i, n);
+      ctx[k + '_role_order'] = ctx[k + '_role'] + (n > 1 && i === 1 ? 'ฯ' : '');
     }
+    if (n === 1) ctx[key + '_group'] = kind === 'TOR' ? 'ผู้' : 'ผู้ตรวจรับพัสดุ';
   });
   ctxPerson_(ctx, 'req1', person(P.requester_id));
   ctx.req_pos = ctx.req1_pos;
