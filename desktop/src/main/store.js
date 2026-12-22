@@ -77,7 +77,7 @@ class Store {
   applyPull(data, skipIds) {
     this.db.run('BEGIN');
     try {
-      if (data.ref) { this.set('ref_raw', data.ref); this.set('ref', expandRef(data.ref)); this.set('ref_format', 2); this.set('data_version', data.data_version); }
+      if (data.ref) { this.set('ref_raw', data.ref); this.set('ref', expandRef(data.ref)); this.set('ref_format', 3); this.set('data_version', data.data_version); }
       if (data.meta) this.set('meta', data.meta);
       const up = this.db.prepare('INSERT OR REPLACE INTO procs (proc_id,fiscal_year,proc_no,status,subject,vendor_id,total_amount,updated_at,rev,json) VALUES (?,?,?,?,?,?,?,?,?,?)');
       let n = 0;

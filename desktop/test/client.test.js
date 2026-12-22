@@ -73,6 +73,10 @@ test('ลำดับเต็ม: ตั้งค่า → ล็อกอิ�
     // เครื่องที่เคยใช้รุ่น 0.5.0 เก็บข้อมูลอ้างอิงแบบย่อไว้: ต้องดึงใหม่เองแม้ data_version เดิม
     c2.store.set('ref_format', 1);
     assert.strictEqual((await c2.sync()).ref, true, 'ข้อมูลอ้างอิงแบบเก่าในเครื่อง ดึงใหม่');
+    // เครื่องที่อัปเดตจาก 0.5.x → 0.6.0: มีข้อมูลอ้างอิงแบบแปลงแล้ว แต่ไม่มีฉบับย่อที่หน้างานจัดซื้อใช้ (ทะเบียนบุคลากรว่าง) → ต้องดึงใหม่
+    c2.store.set('ref_format', 2); c2.store.db.run("DELETE FROM kv WHERE k='ref_raw'");
+    assert.strictEqual((await c2.sync()).ref, true, 'ไม่มีฉบับย่อ ดึงใหม่');
+    assert.strictEqual(c2.store.get('ref_raw').personnel.rows.length, 1, 'ทะเบียนบุคลากรสำหรับหน้างานจัดซื้อมาแล้ว');
     c2.shutdown();
   } finally { await m.close(); }
 });
