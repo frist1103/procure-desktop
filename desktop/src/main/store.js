@@ -48,19 +48,37 @@ function profileKey(url, username) {
   return crypto.createHash('sha1').update(String(url).trim() + '|' + String(username).trim().toLowerCase()).digest('hex').slice(0, 12);
 }
 
+/** เปิดไฟล์ SQLite ที่อ่านได้จริงหรือไม่ (sql.js บางครั้งไม่ฟ้องตอนเปิด แต่ฟ้องตอนอ่าน) */
+function readable(S, buf) {
+  const db = new S.Database(buf);
+  try { db.exec('SELECT count(*) FROM sqlite_master'); return db; } catch (e) { db.close(); throw e; }
+}
+
+/**
+ * เปิดไฟล์ฐาน: ถ้าไฟล์เสีย → เก็บไฟล์เสียไว้ดูภายหลัง แล้วใช้สำเนาสำรองล่าสุดที่อ่านได้ (restore) ถ้าไม่มีจึงเริ่มใหม่
+ * restore(basename, ok) → { buf, backup } | null  (ดู backups.js)
+ */
+function openFile(S, file, restore) {
+  if (!fs.existsSync(file)) return { db: new S.Database(), restored: null, broken: false };
+  try { return { db: readable(S, fs.readFileSync(file)), restored: null, broken: false }; }
+  catch (e) {
+    fs.renameSync(file, file + '.broken-' + Date.now());
+    const hit = restore ? restore(path.basename(file), (buf) => { readable(S, buf).close(); return true; }) : null;
+    if (hit) { fs.writeFileSync(file, hit.buf); return { db: readable(S, hit.buf), restored: hit.backup, broken: true }; }
+    return { db: new S.Database(), restored: null, broken: true };
+  }
+}
+
 class Store {
-  static async open(dir, url, username) {
+  static async open(dir, url, username, opt) {
     const S = await loadSql();
     fs.mkdirSync(dir, { recursive: true });
     const file = path.join(dir, 'procure-' + profileKey(url, username) + '.sqlite');
-    let db;
-    try { db = fs.existsSync(file) ? new S.Database(fs.readFileSync(file)) : new S.Database(); }
-    catch (e) { // ไฟล์เสีย: เก็บไว้ดูภายหลัง แล้วเริ่มใหม่ (ข้อมูลทั้งหมดดึงจากเซิร์ฟเวอร์ได้)
-      fs.renameSync(file, file + '.broken-' + Date.now());
-      db = new S.Database();
-    }
+    const o = openFile(S, file, opt && opt.restore);
+    const db = o.db;
     db.run(SCHEMA);
     const st = new Store(db, file);
+    st.restored = o.restored; st.broken = o.broken;
     st.set('profile', { url: String(url).trim(), username: String(username).trim().toLowerCase() });
     return st;
   }
@@ -182,4 +200,4 @@ class Store {
   destroy() { this.db.close(); for (const f of [this.file, this.file + '.tmp']) { try { fs.unlinkSync(f); } catch (e) { /* ไม่มีไฟล์ */ } } }
 }
 
-module.exports = { Store, profileKey, expandRef };
+module.exports = { Store, profileKey, expandRef, loadSql, openFile };

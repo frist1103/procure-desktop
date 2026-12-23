@@ -107,6 +107,10 @@ function boot(opt) {
   });
   handle('docSetPdf', (v) => client.saveSettings({ pdf: !!v }));
   handle('docRefresh', () => client.docs.refreshAssets().then((a) => a.templates.filter((t) => t.b64).length));
+  handle('mainInfo', () => client.mainInfo());
+  handle('mainMigrate', () => client.migrateAll());
+  handle('backupNow', () => client.backupNow());
+  handle('backupOpen', () => { fs.mkdirSync(client.backups.dir, { recursive: true }); return shell.openPath(client.backups.dir); });
   handle('appInfo', () => ({ version: require('../../package.json').version, dataDir: client.dataDir }));
   createWindow();
   // ตรวจอัปเดตหลังหน้าจอพร้อม (ก่อนนี้ตรวจก่อนหน้าจอพร้อม แถบแจ้งอาจไม่ขึ้น)

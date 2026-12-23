@@ -235,6 +235,24 @@ app.whenReady().then(async () => {
     }
     ok(seenRef, 'รายการพัสดุของงานแสดงราคาอ้างอิงจากฐานยี่ห้อ');
     await shot('brand-in-job');
+    // รุ่น 0.11: ข้อมูลในเครื่อง (หน้าตั้งค่า) — ผู้ไม่ใช่ผู้ดูแลไม่เห็นปุ่มย้าย, ผู้ดูแลย้ายแล้วเห็นผลเทียบ
+    await click('#btn-settings');
+    await until("document.getElementById('m-status').textContent.includes('สำเนาสำรอง')", 'ส่วนข้อมูลในเครื่อง');
+    ok(await js("document.getElementById('m-migrate').classList.contains('hidden') && document.getElementById('m-status').textContent.includes('ยังไม่ได้ย้าย')"), 'ข้อมูลในเครื่อง: ยังไม่ย้าย และบัญชีเจ้าหน้าที่ไม่เห็นปุ่มย้าย');
+    m.st.users.officer1.roles.push('admin');
+    await click('#s-cancel'); await js("document.getElementById('btn-sync').click()"); await wait(800);
+    await click('#btn-settings');
+    await until("!document.getElementById('m-migrate').classList.contains('hidden')", 'ปุ่มย้ายของผู้ดูแล');
+    await js('window.confirm = () => true; 1');
+    await click('#m-migrate');
+    await until("document.getElementById('m-msg').textContent.includes('ย้ายเสร็จ')", 'ย้ายข้อมูลเสร็จ');
+    ok(await js("document.getElementById('m-msg').textContent.includes('ตรงกับเซิร์ฟเวอร์ทุกตาราง') && document.getElementById('m-status').textContent.includes('ย้ายข้อมูลลงเครื่องแล้ว') && document.querySelectorAll('#m-table table.mini tr').length > 7"), 'ผู้ดูแลย้ายข้อมูลทุกตาราง เห็นจำนวนแถวตรงกันและเลขล่าสุด');
+    await shot('v011-local-data');
+    await click('#m-backup');
+    await until("document.getElementById('m-msg').textContent === 'สำรองแล้ว'", 'สำรองตอนนี้');
+    ok(true, 'กดสำรองตอนนี้ได้');
+    m.st.users.officer1.roles = m.st.users.officer1.roles.filter((r) => r !== 'admin');
+    await click('#s-cancel'); await wait(300);
     // อัปเดต: ดาวน์โหลดเบื้องหลัง → เด้งถาม → ไว้ทีหลัง = แถบ "ติดตั้งตอนปิดโปรแกรม"
     win.webContents.send('update', { status: 'downloading', version: '9.9.9', percent: 40, current: '0.6.2' });
     await until("document.getElementById('upd-msg').textContent.includes('เบื้องหลัง')", 'แถบดาวน์โหลดเบื้องหลัง');

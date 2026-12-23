@@ -53,6 +53,24 @@ function createMock() {
         if (String(req.new_password).length < 8) return err('WEAK_PASSWORD', 'รหัสผ่านต้องยาวอย่างน้อย 8 ตัว');
         u.password = req.new_password; u.must_change = false; return { ok: true, data: { changed: true } };
       case 'logout': s.revoked = true; return { ok: true, data: { logged_out: true } };
+      case 'export_all': { // เหมือน gwExportAll_ (GatewayExport.gs): ผู้ดูแลเท่านั้น ไม่ส่งรหัสผ่านแบบเข้ารหัส
+        if (!u.roles.includes('admin')) return err('FORBIDDEN', 'ย้ายข้อมูลลงเครื่องได้เฉพาะผู้ดูแลระบบ');
+        if (st.exportFail) return err('SERVER', st.exportFail);
+        const procs = Object.values(st.procs);
+        const users = Object.keys(st.users).map((k) => ({ username: k, roles: st.users[k].roles.join(','), active: 'TRUE', must_change: st.users[k].must_change ? 'TRUE' : 'FALSE' }));
+        const T = {
+          Config: compact([{ key: 'school_name', value: 'โรงเรียนทดสอบ' }, { key: 'fiscal_year_current', value: '2570' }], ['key', 'value', 'note']),
+          Vendor: compact([{ vendor_id: 'V1', vendor_name: 'ร้านทดสอบ', branch: '' }], ['vendor_id', 'vendor_name', 'branch']),
+          Procurement: compact(procs.map((d) => d.proc), ['proc_id', 'fiscal_year', 'proc_no', 'status', 'subject', 'vendor_id', 'total_amount', 'updated_at', 'rev']),
+          ProcItem: compact([].concat(...procs.map((d) => d.items)), ['proc_id', 'line_no', 'description', 'qty', 'unit', 'unit_price', 'amount']),
+          Counter: compact([{ counter_key: 'PROC', fiscal_year: '2570', last_no: st.counter.PROC, prefix: '' }], ['counter_key', 'fiscal_year', 'last_no', 'prefix', 'note']),
+          NumberLog: compact((st.numberLog || [{ series_key: 'PROC', year: '2570', no: 18, no_text: '18/2570', status: 'used' }]), ['series_key', 'year', 'no', 'no_text', 'proc_id', 'at', 'by', 'status', 'note']),
+          AppUsers: compact(users, ['username', 'roles', 'active', 'must_change'])
+        };
+        const counts = {}; Object.keys(T).forEach((k) => { counts[k] = T[k].rows.length; });
+        if (st.exportBadCount) counts[st.exportBadCount] += 1; // จำลองเซิร์ฟเวอร์บอกจำนวนไม่ตรงกับที่ส่ง
+        return { ok: true, data: { tables: T, counts, env: 'test', version: '0.6.0', data_version: st.dataVersion, server_time: stamp(st.now) } };
+      }
       case 'pull': {
         const since = String(req.since || '');
         const procs = Object.values(st.procs).filter((d) => !since || d.proc.updated_at > since);

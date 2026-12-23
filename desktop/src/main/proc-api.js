@@ -176,6 +176,7 @@ class ProcApi {
         const proc = r.data;
         this.store.putProc(this.localJob(payload, proc));
         this.store.save();
+        this.c.backupAfterSave('save');
         return proc;
       } catch (e) { if (!e.offline) throw e; }
     }
@@ -192,6 +193,7 @@ class ProcApi {
         const res = r.data;
         this.store.putProc(this.localJob(payload, res.proc));
         this.store.save();
+        this.c.backupAfterSave('confirm');
         return res;
       } catch (e) { if (!e.offline) throw e; }
     }
@@ -203,6 +205,7 @@ class ProcApi {
     const r = await this.c._guard(() => this.gw.call('void', { proc_id: this.realId(id), reason }));
     const d = this.store.getProc(r.data.proc_id) || {};
     d.proc = r.data; this.store.putProc(d); this.store.save();
+    this.c.backupAfterSave('void');
     return r.data;
   }
 
@@ -218,6 +221,7 @@ class ProcApi {
     const job = this.localJob(payload, null, { updated_at: this.c.nowStamp(), rev: payload.baseRev === '' ? 0 : Number(payload.baseRev) });
     this.store.putProc(job);
     this.store.save();
+    this.c.backupAfterSave('queued');
     this.c.refreshOutboxState();
     return job.proc;
   }

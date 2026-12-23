@@ -88,7 +88,50 @@ function openSettings() {
   $('s-url').value = S.settings.gatewayUrl || ''; $('s-device').value = S.settings.deviceName || ''; $('s-clear').checked = !!S.settings.clearOnLogout;
   render(S);
   showDocInfo();
+  showMainInfo();
 }
+const escLocal = (t) => String(t === undefined || t === null ? '' : t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+function thTimeLocal(iso) { const d = new Date(iso); return isNaN(d) ? String(iso || '') : d.toLocaleString('th-TH', { dateStyle: 'medium', timeStyle: 'short' }); }
+/** ส่วน "ข้อมูลในเครื่อง": สถานะฐานหลักของเครื่อง ผลเทียบจำนวนแถว เลขล่าสุด และสำเนาสำรอง */
+async function showMainInfo(msg) {
+  try {
+    const i = await run('mainInfo');
+    const m = i.main, b = i.backups;
+    const bk = b.count ? 'มีสำเนาสำรอง ' + b.count + ' ชุด (เก็บล่าสุด ' + b.keep + ' ชุด) ชุดล่าสุด ' + b.last.at : 'ยังไม่มีสำเนาสำรอง';
+    $('m-status').textContent = (m.migrated
+      ? 'ย้ายข้อมูลลงเครื่องแล้วเมื่อ ' + thTimeLocal(m.migrated_at) + ' · ' + m.tables.length + ' ตาราง ' + m.total_rows + ' แถว · ' + (m.ok ? 'จำนวนแถวตรงกับเซิร์ฟเวอร์ทุกตาราง' : 'มีตารางที่จำนวนแถวไม่ตรง')
+      : 'ยังไม่ได้ย้ายข้อมูลทุกตารางลงเครื่อง (รุ่นนี้ยังบันทึกงานผ่านเซิร์ฟเวอร์เหมือนเดิม)') + ' · ' + bk;
+    let h = '';
+    if (m.migrated) {
+      const bad = m.tables.filter((t) => !t.ok);
+      h += '<details' + (bad.length ? ' open' : '') + '><summary>จำนวนแถวแต่ละตาราง (เซิร์ฟเวอร์ / ในเครื่อง)</summary><table class="mini"><tr><th>ตาราง</th><th>เซิร์ฟเวอร์</th><th>ในเครื่อง</th><th></th></tr>' +
+        m.tables.map((t) => '<tr><td>' + escLocal(t.name) + '</td><td>' + t.server + '</td><td>' + t.local + '</td><td>' + (t.ok ? '✓' : '✗ ไม่ตรง') + '</td></tr>').join('') + '</table></details>';
+      const n = m.numbering;
+      h += '<details><summary>เลขล่าสุดที่ออกไปแล้ว</summary><table class="mini"><tr><th>ชุดเลข</th><th>ปี</th><th>ออกแล้ว</th><th>เลขสูงสุด</th></tr>' +
+        n.series.map((s) => '<tr><td>' + escLocal(s.series) + '</td><td>' + escLocal(s.year) + '</td><td>' + s.issued + '</td><td>' + escLocal(s.last_text || s.max_no) + '</td></tr>').join('') + '</table>' +
+        (n.warnings.length ? '<p class="small">⚠ ' + n.warnings.map(escLocal).join('<br>⚠ ') + '</p>' : '') + '</details>';
+    }
+    $('m-table').innerHTML = h;
+    $('m-migrate').classList.toggle('hidden', !i.canMigrate);
+    $('m-migrate').textContent = m.migrated ? 'ย้ายข้อมูลทุกตารางลงเครื่องอีกครั้ง' : 'ย้ายข้อมูลทุกตารางลงเครื่อง';
+    $('m-msg').textContent = msg || (i.loggedIn && !i.canMigrate ? 'ปุ่มย้ายข้อมูลใช้ได้เฉพาะบัญชีผู้ดูแลระบบ' : '');
+  } catch (e) { $('m-status').textContent = e.message; }
+}
+$('m-migrate').onclick = async () => {
+  if (!confirm('ดึงข้อมูลทุกตารางจากเซิร์ฟเวอร์มาเก็บในเครื่องนี้?\n\nเซิร์ฟเวอร์ไม่ถูกแก้ไข · ถ้าเคยย้ายแล้ว จะสำรองของเดิมในเครื่องก่อนแทนที่')) return;
+  let msg = '';
+  await btnBusy($('m-migrate'), 'กำลังย้ายข้อมูล…', async () => {
+    try { const r = await run('mainMigrate'); msg = r.verify.ok ? 'ย้ายเสร็จ จำนวนแถวตรงกับเซิร์ฟเวอร์ทุกตาราง และสำรองไว้แล้ว' : 'ย้ายเสร็จ แต่มีตารางที่จำนวนแถวไม่ตรง — ดูตารางด้านบน'; }
+    catch (e) { msg = 'ย้ายไม่สำเร็จ: ' + e.message; }
+  });
+  showMainInfo(msg);
+};
+$('m-backup').onclick = async () => {
+  let msg = '';
+  await btnBusy($('m-backup'), 'กำลังสำรอง…', async () => { try { await run('backupNow'); msg = 'สำรองแล้ว'; } catch (e) { msg = e.message; } });
+  showMainInfo(msg);
+};
+$('m-open').onclick = () => btnBusy($('m-open'), 'กำลังเปิด…', () => run('backupOpen'));
 async function showDocInfo(msg) {
   try {
     const d = await run('docInfo');
