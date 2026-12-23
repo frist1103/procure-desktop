@@ -167,6 +167,10 @@ class Docs {
     const a = this.assets();
     const hasLocal = !!(a && a.templates.some((t) => t.b64));
     if (!hasLocal) return { assets: await this.ensureAssets(false), note: '' };
+    if (this.c.isLocal && this.c.isLocal()) { // เครื่องเป็นตัวหลัก: ใช้แม่แบบในเครื่องทันที ตรวจของใหม่เบื้องหลัง (ไม่ให้งานรอเน็ต)
+      if (!this.refreshing) this.refreshing = this.refreshAssets().catch(() => null).finally(() => { this.refreshing = null; });
+      return { assets: a, note: '' };
+    }
     const p = this.refreshing || (this.refreshing = this.refreshAssets().finally(() => { this.refreshing = null; }));
     let timer;
     const late = new Promise((res) => { timer = setTimeout(() => res(LATE), this.templateWait); });

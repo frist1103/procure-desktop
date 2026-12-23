@@ -1,95 +1,152 @@
 'use strict';
-/* หน้าจอโปรแกรม: ตั้งค่า ล็อกอิน แถบสถานะ อัปเดต — หน้างานจัดซื้อมาจาก web/proc-ui.js (ชุดเดียวกับเว็บ) */
+/* หน้าจอโปรแกรม: เปิดโปรแกรม ล็อกอิน เมนู ตั้งค่า อัปเดต — งานจัดซื้ออยู่ใน web/job-ui.js
+ * กติกาของหน้านี้: อ่านจากเครื่องแล้วแสดงทันที ไม่มีหน้ารอบังจอ · เรื่องเน็ตอยู่ในตั้งค่า > สำหรับผู้ดูแลระบบ เท่านั้น */
 const $ = (id) => document.getElementById(id);
 const A = window.App;
-let S = {}; let settingsOpen = false; let procShown = false; let lastSyncSeen = ''; let refSig = '';
+let S = {}; const local = () => !!(S.standalone || S.mode === 'local'); // ข้อมูลหลักอยู่ในเครื่องแล้ว (0.12 ขึ้นไป)
+let settingsOpen = false; let procShown = false; let lastSyncSeen = ''; let booted = false;
 
 async function run(name, ...args) {
   const r = await window.api[name](...args);
   if (!r.ok) { const e = new Error(r.error.message); e.code = r.error.code; throw e; }
   return r.data;
 }
-let shellBusy = false;
-/** งานที่ต้องรอ (ล็อกอิน ตั้งค่า ฯลฯ): ขึ้นหน้ารอทันทีที่กด และกดซ้ำระหว่างรอไม่ได้ */
-async function busy(msg, fn) {
-  if (shellBusy) return null;
-  shellBusy = true; A.loadShow('shell', msg, { now: true });
-  try { showErr(''); return await fn(); } catch (e) { showErr(e.message); return null; } finally { shellBusy = false; A.loadHide('shell'); }
-}
-/** ปุ่มที่ไม่ต้องบังจอ: ระหว่างทำ ปุ่มกดไม่ได้และขึ้นข้อความว่ากำลังทำ */
+/** ระหว่างทำ ปุ่มกดไม่ได้และขึ้นข้อความว่ากำลังทำ ส่วนอื่นของจอยังใช้ได้ */
 async function btnBusy(btn, label, fn) {
   if (btn.disabled) return null;
   const old = btn.textContent; btn.disabled = true; btn.textContent = label; A.busyBar(1);
   try { return await fn(); } catch (e) { showErr(e.message); return null; } finally { btn.disabled = false; btn.textContent = old; A.busyBar(-1); }
 }
-function showErr(m) { $('err').textContent = m || ''; $('err').classList.toggle('hidden', !m); }
-function timeAgo(iso) {
-  if (!iso) return 'ยังไม่เคยดึงข้อมูล';
-  const s = Math.round((Date.now() - Date.parse(iso)) / 1000);
-  return 'ดึงล่าสุด ' + (s < 60 ? 'เมื่อสักครู่' : s < 3600 ? Math.floor(s / 60) + ' นาทีที่แล้ว' : new Date(iso).toLocaleString('th-TH'));
+/** ในหน้าทำงาน: แจ้งแล้วหายเอง · หน้าล็อกอิน/ตั้งค่าครั้งแรก: ค้างไว้ให้อ่าน */
+function showErr(m) {
+  if (m && S.screen === 'main') { A.toast(m, true); m = ''; }
+  // ล็อกอิน/ตั้งรหัส: ข้อความอยู่เหนือปุ่มที่เพิ่งกด
+  const go = { login: $('f-rec').hidden ? 'l-go' : 'r-go', must_change: 'mu-go' }[S.screen];
+  if (go && !settingsOpen) $(go).before($('err')); else $('oberr').after($('err'));
+  $('err').textContent = m || ''; $('err').classList.toggle('hidden', !m);
+}
+const p2 = (n) => String(n).padStart(2, '0');
+function when(iso) {
+  const d = new Date(iso); if (!iso || isNaN(d)) return '';
+  const t = p2(d.getHours()) + ':' + p2(d.getMinutes()), n = new Date(), y = new Date(n.getTime() - 864e5);
+  return (d.toDateString() === n.toDateString() ? 'วันนี้ ' : d.toDateString() === y.toDateString() ? 'เมื่อวาน ' : d.toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: 'numeric' }) + ' ') + t;
 }
 
+// ---------- มุมขวาบน: บันทึกแล้วหรือยัง สำรองล่าสุดเมื่อไร ----------
+let sv = 'ok'; let svT = null;
+function drawSaved() {
+  const el = $('sv'); if (S.screen !== 'main') { el.textContent = ''; return; }
+  el.className = sv === 'err' ? 'bad' : '';
+  el.textContent = sv === 'err' ? 'บันทึกไม่สำเร็จ' : sv === 'busy' ? 'กำลังบันทึก' : '✓ ' + (local() ? 'บันทึกในเครื่องแล้ว' : 'บันทึกแล้ว') + (S.lastBackup ? ' · สำรองล่าสุด' + when(S.lastBackup) : '');
+}
+/** busy ขึ้นเมื่อเกินครึ่งวินาที ไม่ให้ข้อความกะพริบทุกครั้งที่พิมพ์ */
+A.saved = (s) => { clearTimeout(svT); if (s === 'busy') { svT = setTimeout(() => { sv = 'busy'; drawSaved(); }, 1500); return; } sv = s; drawSaved(); };
+const flush = () => (window.ProcUI ? window.ProcUI.flush() : Promise.resolve(true));
+
 /** ส่งข้อมูลอ้างอิงแบบเดียวกับเว็บ (แบบย่อ) ให้หน้างานจัดซื้อ */
-async function loadRefForProc() {
+async function loadRef() {
   const r = await run('refRaw');
   A.S.ref = r.ref || { config: {} };
   A.S.appVersion = (r.meta && r.meta.version) || '';
   A.S.user = S.user ? { roles: S.user.roles || [], name: S.user.display_name || S.user.username } : null;
+  return !!r.ref;
 }
-/** สลับหน้า งานจัดซื้อ / โครงการ (งานที่กำลังแก้ค้างอยู่ไม่หาย) */
-let view = 'proc';
+A.refresh = () => loadRef().catch(() => {}); // หลังนำเข้ากิจกรรม โปรแกรมดึงข้อมูลให้แล้ว เหลือโหลดเข้าหน้าจอ
+
+// ---------- สลับหน้า: หน้าที่ออกไปยังอยู่ครบ (ที่เลื่อนไว้ ที่พิมพ์ค้างไว้) กลับมาเห็นทันที ----------
+let view = 'proc'; const PAGES = ['proc', 'wish', 'reg'];
 function setView(v) {
-  view = v;
-  $('page-proc').hidden = v !== 'proc'; $('page-plan').hidden = v !== 'plan'; $('page-brand').hidden = v !== 'brand'; $('page-wish').hidden = v !== 'wish';
-  document.querySelectorAll('#main-nav button').forEach((b) => { if (b.dataset.view === v) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
-  if (v === 'plan') window.PlanUI.show();
-  if (v === 'brand' || v === 'wish') window.BrandUI.show(v);
+  view = v; settingsOpen = false; layout();
+  if (v === 'wish') window.BrandUI.show('wish'); else if (v === 'reg') window.RegUI.show(); else if (procShown) window.ProcUI.refresh();
 }
-$('main-nav').onclick = (e) => { const b = e.target.closest('[data-view]'); if (b && b.dataset.view !== view) setView(b.dataset.view); };
-A.refresh = () => loadRefForProc().catch(() => {}); // หลังนำเข้ากิจกรรม โปรแกรมดึงข้อมูลให้แล้ว เหลือโหลดเข้าหน้าจอ
-async function showProc(force) {
-  const sig = JSON.stringify([S.lastSync, S.user && S.user.username]);
-  if (!procShown || force || sig !== refSig) { await loadRefForProc(); refSig = sig; }
-  if (window.ProcUI && !(window.ProcUI.isDirty && window.ProcUI.isDirty())) window.ProcUI.show();
-  procShown = true;
+function layout() {
+  const main = S.screen === 'main', scr = settingsOpen || S.screen === 'setup' ? 'setup' : S.screen === 'must_change' ? 'must' : S.screen;
+  ['setup', 'login', 'must', 'main'].forEach((x) => $('v-' + x).classList.toggle('hidden', x !== scr));
+  $('v-boot').hidden = true;
+  document.body.classList.toggle('in-main', main);
+  $('main-nav').classList.toggle('hidden', !main || !(S.user && (S.user.roles || []).some((r) => ['admin', 'officer', 'head', 'finance'].includes(r))));
+  $('btn-settings').classList.toggle('hidden', !S.screen || S.screen === 'setup' || S.screen === 'must_change');
+  $('btn-settings').toggleAttribute('aria-current', settingsOpen);
+  PAGES.forEach((p) => { $('page-' + p).hidden = p !== view; });
+  document.querySelectorAll('#main-nav button').forEach((b) => { if (b.dataset.view === view && !settingsOpen) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
+  // ครั้งแรกที่ยังไม่มีลิงก์ หรือเปิดจากหน้าล็อกอิน: เห็นเฉพาะที่ใช้ได้
+  $('set-day').hidden = !main; $('adm-in').hidden = !main; $('adm-db').hidden = !main; $('adm-doc').hidden = !main;
+  if (scr === 'setup' && !main) $('adm').open = true;
+  $('set-h').textContent = S.screen === 'setup' ? 'ตั้งค่าครั้งแรก' : 'ตั้งค่า';
+}
+// กดเมนูเดิมซ้ำขณะเปิดงานอยู่ = กลับหน้ารายการงาน
+$('main-nav').onclick = (e) => {
+  const b = e.target.closest('[data-view]'); if (!b) return;
+  if (b.dataset.view === 'proc' && view === 'proc' && !settingsOpen) return window.ProcUI.home();
+  setView(b.dataset.view);
+};
+function wishCount() { const n = window.BrandUI.waitingCount(); $('wish-n').textContent = n || ''; $('wish-n').hidden = !n; }
+window.BrandUI.onLoad(wishCount);
+
+let refBusy = null;
+async function showProc() {
+  if (refBusy) return refBusy;
+  refBusy = (async () => {
+    const have = await loadRef();
+    if (!have) { if (!procShown) $('page-proc').innerHTML = '<p class="muted first">กำลังเตรียมข้อมูลครั้งแรกในเครื่องนี้ ใช้เวลาครู่เดียว</p>'; return; }
+    if (procShown) return window.ProcUI.refresh();
+    procShown = true; $('page-proc').innerHTML = ''; await window.ProcUI.show(); window.BrandUI.load().catch(() => {});
+  })().finally(() => { refBusy = null; });
+  return refBusy;
 }
 
 function render(s) {
-  S = s;
-  const scr = settingsOpen ? 'setup' : s.screen;
-  ['setup', 'login', 'must', 'main'].forEach((v) => $('v-' + v).classList.add('hidden'));
-  $('v-' + (scr === 'must_change' ? 'must' : scr)).classList.remove('hidden');
+  const was = S.screen; S = s;
+  if (!booted && s.screen === 'setup' && s.settings.gatewayUrl) return; // ยังเปิดไม่เสร็จ
+  A.caps = { log: local(), addVendor: local(), addDept: local() };
+  layout();
   $('envbar').classList.toggle('hidden', s.settings.env !== 'test');
-  $('net').textContent = s.online === false ? 'ออฟไลน์' : s.online ? 'ออนไลน์' : '—';
-  $('net').className = 'pill ' + (s.online === false ? 'off' : s.online ? 'on' : '');
-  $('pending').textContent = s.pending ? 'ยังไม่ส่ง ' + s.pending + ' รายการ' : ''; $('pending').classList.toggle('hidden', !s.pending);
-  const inMain = s.screen === 'main';
-  document.body.classList.toggle('in-main', inMain && !settingsOpen);
-  $('main-nav').classList.toggle('hidden', !inMain || settingsOpen || !(s.user && (s.user.roles || []).some((r) => ['admin', 'officer', 'head', 'finance'].includes(r))));
-  $('lastsync').textContent = inMain ? (s.syncing ? 'กำลังดึงข้อมูล…' : timeAgo(s.lastSync)) : '';
-  $('btn-sync').classList.toggle('hidden', !inMain); $('btn-sync').disabled = !!s.syncing;
-  $('btn-logout').classList.toggle('hidden', !s.user);
-  $('who').textContent = s.user ? (s.user.display_name || s.user.username) : 'เมนู';
+  $('who').textContent = s.user ? (s.user.display_name || s.user.username) : '';
   $('warn').textContent = s.warning || ''; $('warn').classList.toggle('hidden', !s.warning);
-  const errs = s.outboxErrors || [];
-  $('oberr-msg').textContent = errs.length ? 'ส่งขึ้นเซิร์ฟเวอร์ไม่ได้ ' + errs.length + ' รายการ: ' + errs.map((e) => e.proc_id + ' — ' + e.error).join(' | ') : '';
+  drawSaved(); drawNet(); drawRecover();
+  const errs = local() ? [] : s.outboxErrors || [];
+  $('oberr-msg').textContent = errs.length ? 'มีงานที่ส่งขึ้นเว็บไม่ได้ ' + errs.length + ' รายการ: ' + errs.map((e) => e.proc_id + ' ' + e.error).join(' | ') : '';
   $('oberr').classList.toggle('hidden', !errs.length);
-  if (s.error && !$('err').textContent) showErr(s.error);
-  $('s-cancel').classList.toggle('hidden', !s.settings.gatewayUrl);
-  if (inMain && !settingsOpen && (!procShown || s.lastSync !== lastSyncSeen) && !s.syncing) {
-    lastSyncSeen = s.lastSync;
-    showProc().catch((e) => showErr('เปิดหน้างานจัดซื้อไม่ได้: ' + e.message));
+  if (s.screen !== 'main') {
+    if (s.error) showErr(s.error); else if (was !== s.screen) showErr('');
+    if (procShown) { procShown = false; window.ProcUI.reset(); view = 'proc'; }
+    if (was !== s.screen && s.screen === 'login' && !settingsOpen) $('l-user').focus();
+    return;
   }
-  if (!inMain) { if (view !== 'proc') setView('proc'); procShown = false; A.resetCache(); }
+  if (was !== 'main') { showErr(''); settingsOpen = false; $('adm').open = false; layout(); }
+  if (!procShown || (s.lastSync !== lastSyncSeen && !s.syncing)) { lastSyncSeen = s.lastSync; showProc().catch((e) => showErr('เปิดหน้างานจัดซื้อไม่ได้: ' + e.message)); }
 }
+function drawNet() {
+  const main = S.screen === 'main';
+  if (local()) {
+    // ข้อมูลหลักอยู่ในเครื่อง: เว็บเป็นแค่ที่เก็บสำเนา บอกเฉพาะเวลาส่งสำเนา และเตือนเมื่อส่งไม่ได้นาน
+    $('net').textContent = S.lastPush ? 'ส่งสำเนาขึ้นเว็บล่าสุด' + when(S.lastPush) : S.remoteLinked === false ? 'ยังไม่ได้ส่งสำเนาขึ้นเว็บ (เข้าสู่ระบบอีกครั้งตอนมีเน็ต)' : '';
+    $('lastsync').textContent = ''; $('pending').textContent = S.pushWaiting ? '· มีงานรอส่งสำเนา' : ''; $('net-err').textContent = '';
+    $('btn-sync').textContent = 'ส่งสำเนาขึ้นเว็บตอนนี้';
+    const bkOld = S.lastBackup && Date.now() - new Date(S.lastBackup) > 3 * 864e5;
+    const msg = S.pushStale ? 'ส่งสำเนาข้อมูลขึ้นเว็บไม่ได้มา ' + (S.pushStaleDays || 1) + ' วันแล้ว ข้อมูลยังอยู่ครบในเครื่องนี้ ต่อเน็ตแล้วกดส่งสำเนา หรือแจ้งผู้ดูแลระบบ'
+      : bkOld ? 'ยังไม่ได้สำรองข้อมูลมาหลายวัน กดสำรองได้ที่ ตั้งค่า > ข้อมูลในเครื่อง' : '';
+    $('stale').classList.toggle('hidden', !main || !msg); $('stale-msg').textContent = msg; $('stale-btn').hidden = !S.pushStale;
+    $('mig').classList.add('hidden');
+    return;
+  }
+  $('stale').classList.add('hidden'); $('mig').classList.toggle('hidden', !main || !S.migrateOffer || !!S.pending);
+  $('net').textContent = S.online === false ? 'ติดต่อเว็บไม่ได้ตอนนี้' : S.online ? 'ติดต่อเว็บได้' : '';
+  $('lastsync').textContent = S.syncing ? '· กำลังแลกข้อมูล' : S.lastSync ? '· แลกข้อมูลล่าสุด' + when(S.lastSync) : '';
+  $('pending').textContent = S.pending ? '· รอส่งขึ้นเว็บ ' + S.pending + ' รายการ' : '';
+  $('net-err').textContent = main ? S.error || '' : '';
+}
+$('stale-btn').onclick = () => btnBusy($('stale-btn'), 'กำลังส่ง…', async () => { await flush(); await run('sync', { full: false, push: true }); S = await run('state'); drawNet(); });
+$('mig-btn').onclick = () => { openSettings(); $('adm').open = true; setTimeout(() => { $('adm').scrollIntoView(); if (!$('m-migrate').classList.contains('hidden')) $('m-migrate').click(); }, 300); };
 
+// ---------- ตั้งค่า ----------
 function openSettings() {
   settingsOpen = true;
-  $('s-url').value = S.settings.gatewayUrl || ''; $('s-device').value = S.settings.deviceName || ''; $('s-clear').checked = !!S.settings.clearOnLogout;
-  render(S);
-  showDocInfo();
-  showMainInfo();
+  $('s-url').value = S.settings.gatewayUrl || ''; $('s-device').value = S.settings.deviceName || ''; $('s-clear').checked = !!S.settings.clearOnLogout; $('bk-msg').textContent = '';
+  layout();
+  if (S.screen === 'main') { showDocInfo(); showMainInfo(); }
 }
+$('btn-settings').onclick = () => { if (settingsOpen) { settingsOpen = false; layout(); } else openSettings(); };
 const escLocal = (t) => String(t === undefined || t === null ? '' : t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 function thTimeLocal(iso) { const d = new Date(iso); return isNaN(d) ? String(iso || '') : d.toLocaleString('th-TH', { dateStyle: 'medium', timeStyle: 'short' }); }
 /** ส่วน "ข้อมูลในเครื่อง": สถานะฐานหลักของเครื่อง ผลเทียบจำนวนแถว เลขล่าสุด และสำเนาสำรอง */
@@ -97,10 +154,10 @@ async function showMainInfo(msg) {
   try {
     const i = await run('mainInfo');
     const m = i.main, b = i.backups;
-    const bk = b.count ? 'มีสำเนาสำรอง ' + b.count + ' ชุด (เก็บล่าสุด ' + b.keep + ' ชุด) ชุดล่าสุด ' + b.last.at : 'ยังไม่มีสำเนาสำรอง';
+    $('bk-status').textContent = b.count ? 'ล่าสุด ' + thTimeLocal(String(b.last.at).replace(' ', 'T')) + ' · มีสำเนา ' + b.count + ' ชุดในเครื่องนี้' : 'ยังไม่มีสำเนาสำรอง';
     $('m-status').textContent = (m.migrated
       ? 'ย้ายข้อมูลลงเครื่องแล้วเมื่อ ' + thTimeLocal(m.migrated_at) + ' · ' + m.tables.length + ' ตาราง ' + m.total_rows + ' แถว · ' + (m.ok ? 'จำนวนแถวตรงกับเซิร์ฟเวอร์ทุกตาราง' : 'มีตารางที่จำนวนแถวไม่ตรง')
-      : 'ยังไม่ได้ย้ายข้อมูลทุกตารางลงเครื่อง (รุ่นนี้ยังบันทึกงานผ่านเซิร์ฟเวอร์เหมือนเดิม)') + ' · ' + bk;
+      : 'ยังไม่ได้ย้ายข้อมูลลงเครื่อง (จนกว่าจะย้าย งานยังบันทึกผ่านเว็บ และต้องมีเน็ต)');
     let h = '';
     if (m.migrated) {
       const bad = m.tables.filter((t) => !t.ok);
@@ -118,25 +175,24 @@ async function showMainInfo(msg) {
   } catch (e) { $('m-status').textContent = e.message; }
 }
 $('m-migrate').onclick = async () => {
-  if (!confirm('ดึงข้อมูลทุกตารางจากเซิร์ฟเวอร์มาเก็บในเครื่องนี้?\n\nเซิร์ฟเวอร์ไม่ถูกแก้ไข · ถ้าเคยย้ายแล้ว จะสำรองของเดิมในเครื่องก่อนแทนที่')) return;
+  if (!confirm('ย้ายข้อมูลทั้งหมดลงเครื่องนี้?\n\n• หลังย้าย เครื่องนี้เป็นที่เก็บข้อมูลหลัก ทำงาน ออกเลข และเข้าสู่ระบบได้แม้ไม่มีเน็ต\n• เว็บจะหยุดออกเลขเอง เพื่อไม่ให้เลขซ้ำกับเครื่องนี้ และรับสำเนาจากเครื่องเมื่อมีเน็ต\n• งานที่ยังรอส่งต้องส่งให้ครบก่อน · ทำครั้งเดียว ใช้เวลาไม่ถึงนาที')) return;
   let msg = '';
   await btnBusy($('m-migrate'), 'กำลังย้ายข้อมูล…', async () => {
-    try { const r = await run('mainMigrate'); msg = r.verify.ok ? 'ย้ายเสร็จ จำนวนแถวตรงกับเซิร์ฟเวอร์ทุกตาราง และสำรองไว้แล้ว' : 'ย้ายเสร็จ แต่มีตารางที่จำนวนแถวไม่ตรง — ดูตารางด้านบน'; }
+    try { const r = await run('mainMigrate'); msg = r.verify.ok ? 'ย้ายเสร็จ จำนวนแถวตรงกับเซิร์ฟเวอร์ทุกตาราง และสำรองไว้แล้ว ตอนนี้ทำงานในเครื่องได้โดยไม่ต้องมีเน็ต' : 'ย้ายเสร็จ แต่มีตารางที่จำนวนแถวไม่ตรง — ดูตารางด้านบน'; S = await run('state'); render(S); }
     catch (e) { msg = 'ย้ายไม่สำเร็จ: ' + e.message; }
   });
   showMainInfo(msg);
 };
 $('m-backup').onclick = async () => {
-  let msg = '';
-  await btnBusy($('m-backup'), 'กำลังสำรอง…', async () => { try { await run('backupNow'); msg = 'สำรองแล้ว'; } catch (e) { msg = e.message; } });
-  showMainInfo(msg);
+  await btnBusy($('m-backup'), 'กำลังสำรอง…', async () => { try { await flush(); await run('backupNow'); $('bk-msg').textContent = 'สำรองแล้ว'; } catch (e) { $('bk-msg').textContent = e.message; } });
+  showMainInfo();
 };
 $('m-open').onclick = () => btnBusy($('m-open'), 'กำลังเปิด…', () => run('backupOpen'));
 async function showDocInfo(msg) {
   try {
     const d = await run('docInfo');
     $('d-root').textContent = d.root; $('d-pdf').checked = d.pdf;
-    $('d-msg').textContent = msg || (d.templates ? 'มีแม่แบบในเครื่อง ' + d.templates + ' แบบ' : 'ยังไม่มีแม่แบบในเครื่อง (จะดึงให้ตอนออกเอกสารครั้งแรก)');
+    $('d-msg').textContent = msg || (d.templates ? 'มีแม่แบบในเครื่อง ' + d.templates + ' แบบ' : 'ยังไม่มีแม่แบบในเครื่อง');
   } catch (e) { $('d-msg').textContent = e.message; }
 }
 $('d-choose').onclick = () => btnBusy($('d-choose'), 'กำลังเปิด…', () => run('docChooseRoot').then(() => showDocInfo()));
@@ -144,64 +200,70 @@ $('d-log').onclick = () => btnBusy($('d-log'), 'กำลังเปิด…',
 $('d-open').onclick = () => btnBusy($('d-open'), 'กำลังเปิด…', () => run('docOpenRoot'));
 $('d-pdf').onchange = () => run('docSetPdf', $('d-pdf').checked).then(() => showDocInfo()).catch((e) => showErr(e.message));
 $('d-refresh').onclick = () => btnBusy($('d-refresh'), 'กำลังดึง…', async () => { const n = await run('docRefresh'); showDocInfo('ดึงแม่แบบแล้ว ' + n + ' แบบ'); });
-$('s-save').onclick = () => busy('กำลังทดสอบลิงก์ประตู…', async () => {
+$('s-save').onclick = () => btnBusy($('s-save'), 'กำลังทดสอบ…', async () => {
+  $('s-info').textContent = ''; showErr('');
+  await flush();
   const s = await run('saveSettings', { gatewayUrl: $('s-url').value.trim(), deviceName: $('s-device').value.trim() || S.settings.deviceName, clearOnLogout: $('s-clear').checked });
-  settingsOpen = false; render(s);
+  if (s.screen !== 'main') settingsOpen = false;
+  render(s); $('s-info').textContent = 'บันทึกแล้ว';
 });
-$('s-cancel').onclick = () => { settingsOpen = false; render(S); };
-$('btn-settings').onclick = openSettings;
-// เมนูผู้ใช้ (มุมขวาบน): ตั้งค่า ตรวจหาอัปเดต ออกจากระบบ
-function userMenu(on) { $('user-menu').hidden = !on; $('btn-user').setAttribute('aria-expanded', String(on)); if (on) $('btn-settings').focus(); }
-$('btn-user').onclick = (e) => { e.stopPropagation(); userMenu($('user-menu').hidden); };
-document.addEventListener('click', () => userMenu(false));
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('user-menu').hidden) { userMenu(false); $('btn-user').focus(); } });
-$('btn-update').onclick = () => { openSettings(); $('s-upd').click(); $('s-upd').scrollIntoView({ block: 'center' }); };
-$('f-login').onsubmit = (e) => { e.preventDefault(); busy('กำลังเข้าสู่ระบบ…', async () => { const s = await run('login', $('l-user').value.trim(), $('l-pass').value); $('l-pass').value = ''; render(s); }); };
-$('f-must').onsubmit = (e) => {
+$('btn-pass').onclick = () => { const f = $('f-pass'); f.hidden = !f.hidden; $('btn-pass').setAttribute('aria-expanded', String(!f.hidden)); if (!f.hidden) $('c-old').focus(); };
+$('f-pass').onsubmit = (e) => {
   e.preventDefault();
+  if ($('c-new').value !== $('c-new2').value) return showErr('รหัสผ่านใหม่ทั้งสองช่องไม่ตรงกัน');
+  btnBusy(e.target.querySelector('button'), 'กำลังบันทึก…', async () => { await run('changePassword', $('c-old').value, $('c-new').value); e.target.reset(); e.target.hidden = true; A.toast('เปลี่ยนรหัสผ่านแล้ว'); });
+};
+$('f-login').onsubmit = (e) => { e.preventDefault(); showErr(''); btnBusy($('l-go'), 'กำลังเข้าสู่ระบบ…', async () => { const s = await run('login', $('l-user').value.trim(), $('l-pass').value); $('l-pass').value = ''; render(s); }); };
+$('f-must').onsubmit = (e) => {
+  e.preventDefault(); showErr('');
   if ($('m-new').value !== $('m-new2').value) return showErr('รหัสผ่านใหม่ทั้งสองช่องไม่ตรงกัน');
-  busy('กำลังบันทึกรหัสใหม่และดึงข้อมูล…', async () => { const s = await run('changePassword', $('m-old').value, $('m-new').value); ['m-old', 'm-new', 'm-new2'].forEach((i) => { $(i).value = ''; }); render(s); });
+  btnBusy($('mu-go'), 'กำลังบันทึก…', async () => { const s = await run('changePassword', $('m-old').value, $('m-new').value); ['m-old', 'm-new', 'm-new2'].forEach((i) => { $(i).value = ''; }); render(s); });
 };
-// ดึงข้อมูล: ไม่บังจอ ปุ่มขึ้นว่ากำลังดึง กดซ้ำไม่ได้ (แถบสถานะบอก "กำลังดึงข้อมูล…" อยู่แล้ว)
-$('btn-sync').onclick = () => btnBusy($('btn-sync'), '⟳ กำลังดึง…', async () => { showErr(''); await run('sync', { full: false }); });
-$('btn-logout').onclick = async () => {
-  if (window.ProcUI && window.ProcUI.isDirty && window.ProcUI.isDirty()) return showErr('มีงานที่แก้แล้วยังไม่ได้บันทึก — กดบันทึกก่อนออกจากระบบ');
-  if (await run('docActive').catch(() => 0)) return showErr('กำลังทำเอกสารอยู่ — รอให้เสร็จก่อน แล้วค่อยออกจากระบบ');
-  busy('กำลังออกจากระบบ…', async () => { render(await run('logout')); });
+// ---------- ลืมรหัสผ่าน / รหัสกู้คืน: มีเมื่อบัญชีอยู่ในเครื่อง ----------
+const canRecover = () => local() && !!window.api.recoverPassword;
+function drawRecover() {
+  $('l-forgot').hidden = !canRecover(); $('l-ask').hidden = canRecover(); if (!canRecover()) $('f-rec').hidden = true;
+  $('rec-row').hidden = !(local() && window.api.recoveryCodeNew);
+  $('rec-need').hidden = !S.needRecoveryCode;
+}
+$('l-forgot').onclick = () => { const f = $('f-rec'); f.hidden = !f.hidden; $('l-forgot').setAttribute('aria-expanded', String(!f.hidden)); if (!f.hidden) { $('r-user').value = $('l-user').value; $(($('r-user').value ? 'r-code' : 'r-user')).focus(); } };
+$('f-rec').onsubmit = (e) => {
+  e.preventDefault(); showErr('');
+  if ($('r-new').value !== $('r-new2').value) return showErr('รหัสผ่านใหม่ทั้งสองช่องไม่ตรงกัน');
+  btnBusy($('r-go'), 'กำลังตั้งรหัสใหม่…', async () => { const s = await run('recoverPassword', $('r-user').value.trim(), $('r-code').value.trim(), $('r-new').value); e.target.reset(); e.target.hidden = true; render(s && s.screen ? s : await run('state')); });
 };
-$('oberr-btn').onclick = () => busy('กำลังใช้ฉบับจากเซิร์ฟเวอร์…', () => run('discardErrors'));
-document.addEventListener('keydown', (e) => { if (e.key === 'F5' && S.screen === 'main') { e.preventDefault(); $('btn-sync').click(); } });
-setInterval(() => { if (S.screen === 'main' && !S.syncing) $('lastsync').textContent = timeAgo(S.lastSync); }, 30000);
-// หลังบันทึก/ยืนยัน: อัปเดตจำนวนงานรอส่งบนแถบสถานะ
-window.__afterProcCall = (name) => {
-  if (!/Save|Confirm|Void/.test(name)) return;
-  const before = S.pending || 0;
-  run('state').then((s) => { render(s); if (s.pending > before && /Save/.test(name)) A.toast('ออฟไลน์: บันทึกในเครื่องแล้ว จะส่งขึ้นเซิร์ฟเวอร์เองเมื่อกลับมาออนไลน์'); }).catch(() => {});
-};
+$('btn-rec').onclick = () => btnBusy($('btn-rec'), 'กำลังออกรหัส…', async () => {
+  const r = await run('recoveryCodeNew'), code = typeof r === 'string' ? r : r.code;
+  await window.ProcUI.modal({ title: 'รหัสกู้คืนของบัญชีนี้', html: '<p>จดหรือพิมพ์เก็บไว้ในที่ปลอดภัย ใช้ตั้งรหัสผ่านใหม่เมื่อลืม รหัสนี้แสดงครั้งเดียว และรหัสเดิมใช้ไม่ได้แล้ว</p><p class="code">' + A.esc(code) + '</p>', buttons: [{ label: 'จดแล้ว', value: true, cls: 'primary' }] });
+  S = await run('state'); drawRecover();
+});
+$('btn-sync').onclick = () => btnBusy($('btn-sync'), local() ? 'กำลังส่งสำเนา…' : 'กำลังแลกข้อมูล…', async () => { await flush(); await run('sync', { full: false, push: local() }); S = await run('state'); drawNet(); });
+$('btn-logout').onclick = () => btnBusy($('btn-logout'), 'กำลังออก…', async () => {
+  if (await run('docActive').catch(() => 0)) throw new Error('กำลังทำเอกสารอยู่ รอให้เสร็จก่อนแล้วค่อยออกจากระบบ');
+  if (!(await flush())) throw new Error('ยังบันทึกงานที่แก้ไว้ไม่ได้ จึงยังไม่ออกจากระบบ');
+  settingsOpen = false; render(await run('logout'));
+});
+$('oberr-btn').onclick = () => btnBusy($('oberr-btn'), 'กำลังใช้ฉบับจากเซิร์ฟเวอร์…', () => run('discardErrors'));
+document.addEventListener('keydown', (e) => { if (e.key === 'F5' && S.screen === 'main') { e.preventDefault(); if (!$('btn-sync').disabled) $('btn-sync').click(); } });
+setInterval(() => { if (S.screen === 'main') { drawSaved(); drawNet(); } }, 60000);
+// หลังบันทึก/ยืนยัน: อัปเดตเวลาสำรองและจำนวนงานรอส่ง
+window.__afterProcCall = (name) => { if (/Save|Confirm|Void/.test(name)) run('state').then((s) => { S = s; drawSaved(); drawNet(); }).catch(() => {}); };
 
-// ---------- อัปเดตโปรแกรม: ตรวจเองตอนเปิดและทุก 1 ชม. ดาวน์โหลดเบื้องหลัง แล้วถามก่อนติดตั้ง ----------
-let askedVersion = ''; let laterVersion = '';
-const dirtyNow = () => !!(window.ProcUI && window.ProcUI.isDirty && window.ProcUI.isDirty());
+// ---------- อัปเดตโปรแกรม: ตรวจเองเบื้องหลัง ขึ้นแถบเมื่อพร้อมติดตั้งเท่านั้น ตรวจไม่ได้เพราะไม่มีเน็ต ไม่ต้องบอกคนทำงาน ----------
+let laterVersion = '';
 function renderUpdate(u) {
-  if (u.status === 'ready' && askedVersion !== u.version) { askedVersion = u.version; $('upd-m-ver').textContent = u.version; $('upd-m-dirty').hidden = !dirtyNow(); $('upd-modal').classList.remove('hidden'); }
-  const show = { downloading: 'กำลังดาวน์โหลดรุ่นใหม่ ' + u.version + ' เบื้องหลัง … ' + u.percent + '% (ใช้งานต่อได้ตามปกติ)',
-    ready: laterVersion === u.version ? 'รุ่น ' + u.version + ' จะติดตั้งให้เองตอนปิดโปรแกรม' : '', error: u.message }[u.status];
-  $('upd').classList.toggle('hidden', !show);
-  $('upd-msg').textContent = show || '';
-  $('upd-btn').classList.toggle('hidden', !['ready', 'error'].includes(u.status));
-  $('upd-btn').textContent = u.status === 'ready' ? 'ติดตั้งตอนนี้' : 'ลองอีกครั้ง';
-  $('upd-btn').dataset.st = u.status;
+  const ready = u.status === 'ready' && laterVersion !== u.version;
+  $('upd').classList.toggle('hidden', !ready); $('upd').dataset.v = u.version || '';
+  $('upd-msg').textContent = ready ? 'มีโปรแกรมรุ่น ' + u.version + ' พร้อมติดตั้ง ใช้เวลาไม่กี่วินาที ข้อมูลไม่หาย' : '';
   $('s-ver').textContent = u.current || '';
-  $('s-upd-msg').textContent = { checking: 'กำลังตรวจ…', latest: 'เป็นรุ่นล่าสุดแล้ว (โปรแกรมตรวจเองตอนเปิดและทุก 1 ชั่วโมง)', downloading: 'กำลังดาวน์โหลด ' + u.percent + '%', ready: 'ดาวน์โหลดรุ่น ' + u.version + ' แล้ว พร้อมติดตั้ง', error: u.message, dev: u.message }[u.status] || '';
+  $('s-upd-msg').textContent = { checking: 'กำลังตรวจ', latest: 'เป็นรุ่นล่าสุดแล้ว', downloading: 'กำลังดาวน์โหลดรุ่น ' + u.version + ' ' + u.percent + '%', ready: 'รุ่น ' + u.version + ' พร้อมติดตั้ง จะติดตั้งให้ตอนปิดโปรแกรม', offline: 'ตรวจรุ่นใหม่ไม่ได้ เพราะเครื่องนี้ไม่มีเน็ตตอนนี้ จะลองใหม่เอง', error: /INTERNET|network|ENOTFOUND|ERR_/i.test(u.message || '') ? 'ตรวจรุ่นใหม่ไม่ได้ เพราะเครื่องนี้ไม่มีเน็ตตอนนี้' : u.message, dev: u.message }[u.status] || '';
 }
-function installNow() {
-  if (dirtyNow()) { $('upd-m-dirty').hidden = false; return showErr('บันทึกงานที่แก้อยู่ก่อนติดตั้งอัปเดต'); }
-  if (Notes.active()) return showErr('กำลังทำเอกสารอยู่ — รอให้เสร็จก่อน แล้วค่อยกดติดตั้ง');
-  run('updateInstall').catch((e) => showErr(e.message));
-}
-$('upd-m-now').onclick = installNow;
-$('upd-m-later').onclick = () => { laterVersion = askedVersion; $('upd-modal').classList.add('hidden'); run('updateState').then(renderUpdate).catch(() => {}); };
-$('upd-btn').onclick = () => { if ($('upd-btn').dataset.st === 'ready') installNow(); else run('updateCheck'); };
+$('upd-btn').onclick = () => btnBusy($('upd-btn'), 'กำลังติดตั้ง…', async () => {
+  if (Notes.active()) throw new Error('กำลังทำเอกสารอยู่ รอให้เสร็จก่อนแล้วค่อยติดตั้ง');
+  if (!(await flush())) throw new Error('ยังบันทึกงานที่แก้ไว้ไม่ได้ จึงยังไม่ติดตั้ง');
+  await run('updateInstall');
+});
+$('upd-later').onclick = () => { laterVersion = $('upd').dataset.v; $('upd').classList.add('hidden'); };
 $('s-upd').onclick = () => btnBusy($('s-upd'), 'กำลังตรวจ…', () => run('updateCheck').then(renderUpdate));
 window.api.onUpdate(renderUpdate);
 run('updateState').then(renderUpdate).catch(() => {});
@@ -209,14 +271,22 @@ run('updateState').then(renderUpdate).catch(() => {});
 // ---------- การ์ดแจ้งเตือนมุมขวาล่าง: ออกเอกสารเบื้องหลัง ----------
 // กำลังทำ → ได้ Word แล้ว (กำลังทำ PDF) → เอกสารพร้อม / ไม่สำเร็จ · กดการ์ดเพื่อดูไฟล์ เปิดโฟลเดอร์ ส่งขึ้น Drive หรือไปที่งาน
 const Notes = (() => {
-  const cards = {}; // id → { el, job, timer, hover, open }
+  const working = {}; const cards = {}; // id → { el, job, timer, hover, open }
   const esc = A.esc;
   const STEP = { 1: 'ขั้นที่ 1', 2: 'ขั้นที่ 2', 3: 'ขั้นที่ 3', 4: 'ขั้นที่ 4', 5: 'ขั้นที่ 5', all: 'รวมเล่มทั้งชุด' };
+  /** ข้อความของระบบเครื่อง → บอกว่าต้องทำอะไร */
+  function plainErr(m) {
+    m = String(m || '');
+    if (/EBUSY|EPERM|EACCES|locked/i.test(m)) return 'ไฟล์เดิมยังเปิดอยู่ใน Word ปิดไฟล์นั้น แล้วกดทำเอกสารอีกครั้ง';
+    if (/ENOSPC/i.test(m)) return 'พื้นที่ในเครื่องเต็ม ลบไฟล์ที่ไม่ใช้ แล้วกดทำเอกสารอีกครั้ง';
+    if (/ENOENT/i.test(m)) return 'หาโฟลเดอร์เก็บเอกสารไม่พบ ตรวจที่ตั้งค่า หัวข้อเอกสาร';
+    return m;
+  }
   function head(j) {
     if (j.phase === 'working') return ['⏳', 'กำลังทำเอกสาร…', 'ใช้งานต่อได้เลย เสร็จแล้วจะแจ้งตรงนี้'];
     if (j.phase === 'word-ready') return ['📄', 'ไฟล์ Word พร้อมแล้ว', 'กำลังทำ PDF ต่อเบื้องหลัง…'];
     if (j.phase === 'done') return ['✓', 'เอกสารพร้อมแล้ว', j.note];
-    return ['⚠', 'ออกเอกสารไม่สำเร็จ', j.error];
+    return ['⚠', 'ทำเอกสารไม่สำเร็จ', plainErr(j.error)];
   }
   function fileList(j) {
     const li = (j.files || []).map((f) => '<li><a target="_blank" href="' + esc(f.url) + '">' + esc(f.name) + '</a>' + (f.pdf_url ? ' · <a target="_blank" href="' + esc(f.pdf_url) + '">PDF</a>' : '') + '</li>');
@@ -234,9 +304,9 @@ const Notes = (() => {
       '<button class="nx" data-a="close" title="ปิด" aria-label="ปิด">×</button></div>' +
       (c.open && hasFiles ? fileList(j) : '') +
       '<div class="na">' +
-      (hasFiles ? '<button class="sbtn primary" data-a="files">' + (c.open ? 'ซ่อนรายการ' : '📄 ดูเอกสาร') + '</button>' : '') +
-      (j.folderUrl ? '<button class="sbtn" data-a="folder">📁 เปิดโฟลเดอร์</button>' : '') +
-      (j.phase === 'done' && hasFiles ? '<button class="sbtn" data-a="up"' + (c.uploading ? ' disabled' : '') + '>' + (c.uploading ? '⏳ กำลังส่ง…' : '☁ ส่งขึ้น Drive') + '</button>' : '') +
+      (hasFiles ? '<button class="sbtn primary" data-a="files">' + (c.open ? 'ซ่อนรายการ' : 'ดูไฟล์') + '</button>' : '') +
+      (j.folderUrl ? '<button class="sbtn" data-a="folder">เปิดโฟลเดอร์</button>' : '') +
+      (j.phase === 'done' && hasFiles && !local() ? '<button class="sbtn" data-a="up"' + (c.uploading ? ' disabled' : '') + '>' + (c.uploading ? 'กำลังส่ง…' : 'ส่งขึ้น Drive') + '</button>' : '') +
       '<button class="sbtn" data-a="go">ไปที่งาน</button></div>';
   }
   function arm(c) {
@@ -251,9 +321,7 @@ const Notes = (() => {
     if (a === 'files') { c.open = !c.open; draw(c); return arm(c); }
     if (a === 'folder') return window.open(j.folderUrl, '_blank');
     if (a === 'go') {
-      const step = j.which === 'all' ? 0 : Number(j.which);
-      if (window.ProcUI && window.ProcUI.openJob && window.ProcUI.openJob(j.procId, step)) remove(j.id);
-      return;
+      setView('proc'); window.ProcUI.openJob(j.procId, j.which === 'all' ? 0 : Number(j.which)); return remove(j.id);
     }
     if (a === 'up' && !c.uploading) {
       c.uploading = true; c.upMsg = ''; draw(c); arm(c);
@@ -266,6 +334,10 @@ const Notes = (() => {
   }
   function onJob(j) {
     let c = cards[j.id];
+    working[j.id] = j.phase === 'working' || j.phase === 'word-ready';
+    // เปิดงานนั้นอยู่: ผลขึ้นที่แผงขวาของงานแล้ว ไม่ต้องมีการ์ด (ยกเว้นรวมเล่ม ซึ่งได้ไฟล์แยก และเมื่อทำไม่สำเร็จ)
+    const quiet = !c && j.phase !== 'error' && !(j.which === 'all' && j.phase === 'done') && window.ProcUI.isOpen(j.procId) && view === 'proc' && !settingsOpen;
+    if (quiet) { if (j.phase === 'done' || j.phase === 'word-ready') window.ProcUI.docsUpdated(j.procId, j.docs || {}, j.folderUrl); return; }
     if (!c) {
       const el = document.createElement('div');
       c = cards[j.id] = { el, job: j };
@@ -279,14 +351,15 @@ const Notes = (() => {
     // PDF เสร็จ: อัปเดตลิงก์ในแผงข้างถ้าเปิดงานนั้นอยู่
     if (j.phase === 'done' && window.ProcUI && window.ProcUI.docsUpdated) window.ProcUI.docsUpdated(j.procId, j.docs || {}, j.folderUrl);
   }
-  return { onJob, active: () => Object.values(cards).some((c) => c.job.phase === 'working' || c.job.phase === 'word-ready') };
+  return { onJob, active: () => Object.values(working).some(Boolean) };
 })();
 window.api.onDocJob(Notes.onJob);
 
 window.api.onState(render);
 (async () => {
-  run('appInfo').then((i) => { $('ver').textContent = 'รุ่น ' + i.version; }).catch(() => {});
-  render(await run('state'));
-  await busy('กำลังเปิดโปรแกรม…', async () => render(await run('start')));
+  run('appInfo').then((i) => { $('s-ver').textContent = i.version; }).catch(() => {});
+  setTimeout(() => { $('boot-msg').hidden = false; }, 500); // เปิดทัน 0.5 วินาทีไม่ต้องขึ้นข้อความ
+  const s = await run('start').catch(async (e) => { const x = await run('state'); x.error = x.error || e.message; return x; });
+  booted = true; render(s);
   if (S.screen === 'setup') openSettings();
 })();

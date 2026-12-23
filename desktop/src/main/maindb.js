@@ -110,6 +110,49 @@ class MainDb {
     return this.verify();
   }
 
+  /**
+   * เขียนทับบางตารางทั้งตาราง (ใช้หลังบันทึกงานในเครื่อง และหลังรับข้อมูลจากเว็บ) ทำในรายการเดียว ล้มกลางทางไม่เสียของเดิม
+   * tables: { Name: { cols:[...], rows:[{col:value}] } }
+   */
+  writeTables(tables) {
+    const names = Object.keys(tables || {});
+    names.forEach((n) => {
+      if (!NAME_OK.test(n)) throw new Error('ชื่อตารางไม่ถูกต้อง: ' + n);
+      tables[n].cols.forEach((c) => { if (!COL_OK.test(String(c))) throw new Error('ชื่อคอลัมน์ไม่ถูกต้องในตาราง ' + n + ': ' + c); });
+    });
+    if (!names.length) return;
+    this.db.run('BEGIN');
+    try {
+      for (const n of names) {
+        const cols = tables[n].cols.map(String), rows = tables[n].rows;
+        this.db.run('DROP TABLE IF EXISTS ' + tname(n));
+        this.db.run('CREATE TABLE ' + tname(n) + ' (' + (cols.length ? cols.map((c) => q(c)).join(',') : '"_empty"') + ')');
+        if (cols.length && rows.length) {
+          const ins = this.db.prepare('INSERT INTO ' + tname(n) + ' (' + cols.map(q).join(',') + ') VALUES (' + cols.map(() => '?').join(',') + ')');
+          try { for (const r of rows) ins.run(cols.map((c) => cell(r[c]))); } finally { ins.free(); }
+        }
+        this.db.run('INSERT OR REPLACE INTO _tables (name, cols, rows, server_rows) VALUES (?,?,?,?)', [n, JSON.stringify(cols), rows.length, rows.length]);
+      }
+      this.db.run('COMMIT');
+    } catch (e) { this.db.run('ROLLBACK'); throw e; }
+    this.dirty = true;
+  }
+
+  /** ตารางที่แก้ในเครื่องแล้วยังไม่ได้ส่งขึ้นเว็บ { Name: ลำดับการแก้ } */
+  pushDirty() { return this.meta('push_dirty', {}) || {}; }
+  markPush(names) {
+    if (!names || !names.length) return;
+    const d = this.pushDirty(), seq = (this.meta('push_seq', 0) || 0) + 1;
+    names.forEach((n) => { d[n] = seq; });
+    this.setMeta('push_seq', seq); this.setMeta('push_dirty', d);
+  }
+  /** ส่งขึ้นเว็บสำเร็จ: ล้างเฉพาะตารางที่ไม่ได้ถูกแก้ซ้ำระหว่างส่ง */
+  clearPush(sent) {
+    const d = this.pushDirty();
+    Object.keys(sent || {}).forEach((n) => { if (d[n] === sent[n]) delete d[n]; });
+    this.setMeta('push_dirty', d);
+  }
+
   /** เทียบจำนวนแถวในเครื่องกับที่เซิร์ฟเวอร์บอก */
   verify() {
     const list = this.tables().map((t) => ({ name: t.name, server: t.server_rows, local: this.countRows(t.name) }));

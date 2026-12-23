@@ -19,11 +19,11 @@ function createMock() {
   st.procs.PR00002 = { proc: proc('PR00002', '2026-12-21 11:00:00'), items: [], specs: [], committees: [], quotes: [] };
   const compact = (rows, cols) => ({ cols, rows: rows.map((r) => cols.map((c) => (r[c] === undefined ? '' : r[c]))) }); // เหมือน compact_ ใน Cache.gs
   const ref = () => ({ level: 'staff', builtAt: '2026-12-22 09:00:00', config: { school_name: 'โรงเรียนทดสอบ', fiscal_year_current: '2570' },
-    vendors: compact([{ vendor_id: 'V1', vendor_name: 'ร้านทดสอบ', branch: '' }], ['vendor_id', 'vendor_name', 'branch', 'province']),
-    departments: compact([{ dept_id: 'D1', dept_name: 'วิชาการ', dept_type: 'กลุ่มงาน' }], ['dept_id', 'dept_name', 'dept_type']),
-    forms: compact([{ form_key: 'F04', form_name: 'รายงานขอซื้อ' }], ['form_key', 'form_name']), projects: compact(st.projects || [], ['project_id', 'project_name', 'activity_name', 'fiscal_year', 'budget_amount', 'admin_group', 'responsible_unit', 'budget_source', 'buy_month', 'rationale', 'objectives', 'owner_person_id']),
-    signers: compact([], ['sign_key', 'sign_label', 'person_id']), categories: compact([], ['cat_code', 'cat_name', 'type']), items: compact([], ['item_code', 'cat_code', 'item_name', 'unit']),
-    personnel: compact([{ person_id: 'P1', full_name: 'ครูทดสอบ หนึ่ง' }], ['person_id', 'full_name', 'staff_type', 'position', 'position_title', 'dept', 'status']) });
+    vendors: compact(st.vendors || [{ vendor_id: 'V1', vendor_name: 'ร้านทดสอบ', branch: '' }], ['vendor_id', 'vendor_name', 'branch', 'province']),
+    departments: compact(st.depts || [{ dept_id: 'D1', dept_name: 'วิชาการ', dept_type: 'กลุ่มงาน' }], ['dept_id', 'dept_name', 'dept_type']),
+    forms: compact(st.forms || [{ form_key: 'F04', form_name: 'รายงานขอซื้อ' }], ['form_key', 'form_name']), projects: compact(st.projects || [], ['project_id', 'project_name', 'activity_name', 'fiscal_year', 'budget_amount', 'admin_group', 'responsible_unit', 'budget_source', 'buy_month', 'rationale', 'objectives', 'owner_person_id']),
+    signers: compact([], ['sign_key', 'sign_label', 'person_id']), categories: compact([], ['cat_code', 'cat_name', 'type']), items: compact(st.items || [], ['item_code', 'cat_code', 'item_name', 'unit']),
+    personnel: compact(st.people || [{ person_id: 'P1', full_name: 'ครูทดสอบ หนึ่ง' }], ['person_id', 'full_name', 'staff_type', 'position', 'position_title', 'dept', 'status']) });
   const meta = require('./fixtures/meta.json'); // กฎจริงของเซิร์ฟเวอร์ 0.4.2 (สร้างจาก Procure.gs)
   st.counter = { PROC: 18, INSPECT: 19 };
 
@@ -53,23 +53,51 @@ function createMock() {
         if (String(req.new_password).length < 8) return err('WEAK_PASSWORD', 'รหัสผ่านต้องยาวอย่างน้อย 8 ตัว');
         u.password = req.new_password; u.must_change = false; return { ok: true, data: { changed: true } };
       case 'logout': s.revoked = true; return { ok: true, data: { logged_out: true } };
-      case 'export_all': { // เหมือน gwExportAll_ (GatewayExport.gs): ผู้ดูแลเท่านั้น ไม่ส่งรหัสผ่านแบบเข้ารหัส
-        if (!u.roles.includes('admin')) return err('FORBIDDEN', 'ย้ายข้อมูลลงเครื่องได้เฉพาะผู้ดูแลระบบ');
+      case 'export_all': { // เหมือน gwExportAll_ (GatewayExport.gs 0.12): ย้ายข้อมูล = ผู้ดูแลเท่านั้น · เครื่องตัวหลักดึงตารางของเว็บได้
+        const partial = Array.isArray(req.tables);
+        if (partial ? !(st.claimed && req.device === st.claimed.device) : !u.roles.includes('admin')) return err('FORBIDDEN', 'ย้ายข้อมูลลงเครื่องได้เฉพาะผู้ดูแลระบบ');
+        if (req.claim) { if (st.claimed && st.claimed.device !== req.device) return err('CLAIMED', 'เครื่องอื่นเป็นตัวหลักอยู่แล้ว'); st.claimed = { device: req.device }; }
         if (st.exportFail) return err('SERVER', st.exportFail);
         const procs = Object.values(st.procs);
-        const users = Object.keys(st.users).map((k) => ({ username: k, roles: st.users[k].roles.join(','), active: 'TRUE', must_change: st.users[k].must_change ? 'TRUE' : 'FALSE' }));
+        const users = Object.keys(st.users).map((k) => {
+          const salt = Buffer.from('salt-' + k).toString('base64');
+          return { username: k, roles: st.users[k].roles.join(','), active: st.users[k].active === false ? 'FALSE' : 'TRUE', must_change: st.users[k].must_change ? 'TRUE' : 'FALSE', display_name: st.users[k].display_name || '',
+            pw_salt: salt, pw_iter: 2000, pw_hash: crypto.pbkdf2Sync(Buffer.from(st.users[k].password, 'utf8'), Buffer.from(salt, 'base64'), 2000, 32, 'sha256').toString('base64'), updated_at: st.users[k].updated_at || '' };
+        });
         const T = {
           Config: compact([{ key: 'school_name', value: 'โรงเรียนทดสอบ' }, { key: 'fiscal_year_current', value: '2570' }], ['key', 'value', 'note']),
-          Vendor: compact([{ vendor_id: 'V1', vendor_name: 'ร้านทดสอบ', branch: '' }], ['vendor_id', 'vendor_name', 'branch']),
+          Vendor: compact(st.vendors || [{ vendor_id: 'V1', vendor_name: 'ร้านทดสอบ', branch: '' }], ['vendor_id', 'vendor_name', 'branch']),
           Procurement: compact(procs.map((d) => d.proc), ['proc_id', 'fiscal_year', 'proc_no', 'status', 'subject', 'vendor_id', 'total_amount', 'updated_at', 'rev']),
           ProcItem: compact([].concat(...procs.map((d) => d.items)), ['proc_id', 'line_no', 'description', 'qty', 'unit', 'unit_price', 'amount']),
-          Counter: compact([{ counter_key: 'PROC', fiscal_year: '2570', last_no: st.counter.PROC, prefix: '' }], ['counter_key', 'fiscal_year', 'last_no', 'prefix', 'note']),
+          Counter: compact([{ counter_key: 'PROC', fiscal_year: '2570', last_no: st.counter.PROC, prefix: '' }].concat(st.counter.INSPECT ? [{ counter_key: 'INSPECT_ORDER', fiscal_year: '2570', last_no: st.counter.INSPECT, prefix: 'พ' }] : []), ['counter_key', 'fiscal_year', 'last_no', 'prefix', 'note']),
           NumberLog: compact((st.numberLog || [{ series_key: 'PROC', year: '2570', no: 18, no_text: '18/2570', status: 'used' }]), ['series_key', 'year', 'no', 'no_text', 'proc_id', 'at', 'by', 'status', 'note']),
-          AppUsers: compact(users, ['username', 'roles', 'active', 'must_change'])
+          AppUsers: compact(users, ['username', 'display_name', 'roles', 'active', 'must_change', 'pw_hash', 'pw_salt', 'pw_iter', 'updated_at']),
+          Personnel: compact((st.people || [{ person_id: 'P1', full_name: 'ครูทดสอบ หนึ่ง' }]).concat(st.personnelExtra || []).map((p) => Object.assign({ first_name: String(p.full_name).split(' ')[0], last_name: String(p.full_name).split(' ')[1] || '', status: 'active' }, p)), ['person_id', 'first_name', 'last_name', 'full_name', 'position_title', 'dept', 'status']),
+          OwnerWish: compact(st.wishes || [], ['wish_id', 'item_code', 'item_name', 'qty', 'unit', 'brand', 'spec', 'strict', 'requester', 'project_id', 'activity_name', 'project_name', 'state', 'created_by', 'updated_at']),
+          ...(st.fullExport ? {
+            Department: compact(st.depts || [], ['dept_id', 'dept_name', 'dept_type', 'active']),
+            Category: compact([{ cat_code: '101', cat_name: 'วัสดุสำนักงาน', type: 'วัสดุ' }], ['cat_code', 'cat_name', 'type']),
+            Item: compact((st.items || []).map((i) => Object.assign({ cat_code: '101' }, i)), ['item_code', 'cat_code', 'item_name', 'unit']),
+            Project: compact((st.projects || []).map((p) => Object.assign({ active: 'TRUE', plan_status: 'อนุมัติ' }, p)), ['project_id', 'fiscal_year', 'project_name', 'responsible_unit', 'owner_person_id', 'budget_amount', 'budget_source', 'active', 'activity_name', 'admin_group', 'plan_status', 'buy_month', 'rationale', 'objectives']),
+            ItemBrand: compact(st.brands || [], ['brand_id', 'item_code', 'item_name', 'brand', 'model', 'spec', 'unit', 'price', 'price_date', 'shop', 'active']),
+            FormTemplate: compact((st.forms || []).map((f, i) => Object.assign({ seq: i + 1, active: 'TRUE', step: [1, 1, 1, 2, 2, 3, 3, 3, 3, 3, 4, 5][i] || 1 }, f)), ['form_key', 'form_name', 'seq', 'active', 'step']),
+            Signers: compact([{ sign_key: 'DIRECTOR', sign_label: 'ผู้อำนวยการ', person_id: 'P1', active: 'TRUE' }, { sign_key: 'PROC_OFFICER', sign_label: 'เจ้าหน้าที่', person_id: 'P5', active: 'TRUE' }, { sign_key: 'PROC_HEAD', sign_label: 'หัวหน้าเจ้าหน้าที่', person_id: 'P6', active: 'TRUE' }], ['sign_key', 'sign_label', 'person_id', 'active']),
+            ProcSpec: compact([], ['proc_id', 'section', 'line_no', 'text']), ProcCommittee: compact([], ['proc_id', 'kind', 'seq', 'person_id', 'role_label']), ProcQuote: compact([], ['proc_id', 'seq', 'vendor_id', 'offered_price', 'agreed_price'])
+          } : {}),
+          ProjectInbox: compact(st.inbox || [], ['inbox_id', 'project_id', 'activity_name', 'data_json', 'state', 'at', 'client'])
         };
+        if (partial) Object.keys(T).forEach((k) => { if (!req.tables.includes(k)) delete T[k]; });
         const counts = {}; Object.keys(T).forEach((k) => { counts[k] = T[k].rows.length; });
         if (st.exportBadCount) counts[st.exportBadCount] += 1; // จำลองเซิร์ฟเวอร์บอกจำนวนไม่ตรงกับที่ส่ง
-        return { ok: true, data: { tables: T, counts, env: 'test', version: '0.6.0', data_version: st.dataVersion, server_time: stamp(st.now) } };
+        return { ok: true, data: { tables: T, counts, env: 'test', version: '0.6.0', data_version: st.dataVersion, server_time: stamp(st.now), claimed: !!req.claim } };
+      }
+      case 'push_rows': {
+        if (st.pushFail) return err(st.pushFail === 'offline' ? 'OFFLINE' : 'SERVER', 'ส่งไม่ได้');
+        if (!st.claimed || req.device !== st.claimed.device) return err('NOT_MAIN', 'เครื่องนี้ไม่ใช่ตัวหลัก');
+        st.pushes = st.pushes || []; st.pushes.push(req.tables);
+        st.web = st.web || {};
+        Object.keys(req.tables).forEach((n) => { st.web[n] = req.tables[n]; });
+        return { ok: true, data: { tables: Object.keys(req.tables).length } };
       }
       case 'pull': {
         const since = String(req.since || '');
@@ -77,6 +105,7 @@ function createMock() {
         return { ok: true, data: { server_time: stamp(st.now), data_version: st.dataVersion, meta, procs, ref: req.include && req.include.ref === false ? null : ref() } };
       }
       case 'save': case 'confirm': {
+        if (st.claimed) return err('FAILED', 'เครื่องของงานพัสดุเป็นตัวหลักแล้ว — บันทึกงานในโปรแกรมที่เครื่องนั้น');
         if (!u.roles.some((r) => ['officer', 'head', 'admin'].includes(r))) return err('FAILED', 'ไม่มีสิทธิ์');
         const pl = req.payload || {}; const src = pl.proc || {};
         let d = src.proc_id ? st.procs[src.proc_id] : null;
@@ -98,11 +127,12 @@ function createMock() {
           if (!d.proc.proc_no) d.proc.proc_no = String(++st.counter.PROC);
           d.proc.status = 'requested';
         } else if (step === 3) { if (!d.proc.inspect_order_no) d.proc.inspect_order_no = (++st.counter.INSPECT) + '/' + d.proc.fiscal_year; d.proc.status = 'ordered'; }
+        else if (step === 4) d.proc.status = 'inspected'; else if (step === 5) d.proc.status = 'issued';
         d.proc.rev += 1;
         return { ok: true, data: { proc: d.proc, confirmed: true, missing: [] } };
       }
       case 'plan': // กิจกรรมจากแผนงาน: ตัวตรวจจริงอยู่ที่เซิร์ฟเวอร์ (ชุดทดสอบใน planning-import/tests)
-        return req.op === 'overview' ? { ok: true, data: { rows: [], logs: [], waiting: 0, sheetUrl: '', canImport: true, canSet: false, reader: '' } } : { ok: false, error: { code: 'FAILED', message: 'ประตูจำลองไม่มีข้อมูลแผนงาน' } };
+        return req.op === 'overview' ? { ok: true, data: { rows: st.planRows || [], logs: [], waiting: 0, sheetUrl: '', canImport: true, canSet: false, reader: '' } } : { ok: false, error: { code: 'FAILED', message: 'ประตูจำลองไม่มีข้อมูลแผนงาน' } };
       case 'upload': {
         st.uploads = (st.uploads || []).concat([{ proc_id: req.proc_id, form_key: req.form_key, file_name: req.file_name, size: Buffer.from(req.b64 || '', 'base64').length }]);
         return { ok: true, data: { file_id: 'F' + st.uploads.length, folder_id: 'FOLDER1', name: req.file_name } };

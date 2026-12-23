@@ -41,7 +41,7 @@
   var idb = { get: function (k) { return Promise.resolve(mem[k] === undefined ? undefined : JSON.parse(mem[k])); }, set: function (k, v) { mem[k] = JSON.stringify(v); return Promise.resolve(); }, del: function (k) { delete mem[k]; return Promise.resolve(); } };
   var LOADS = {}, order = [], shownAt = 0, timer = null;
   function render() {
-    var keys = order.filter(function (k) { return LOADS[k]; }); var ov = $('load-ov');
+    var keys = order.filter(function (k) { return LOADS[k]; }); var ov = $('load-ov'); if (!ov) return;
     if (!keys.length) { clearTimeout(timer); timer = null; var w = Math.max(0, 300 - (Date.now() - shownAt)); setTimeout(function () { if (!order.some(function (k) { return LOADS[k]; })) ov.hidden = true; }, w); return; }
     var top = LOADS[keys[keys.length - 1]]; $('lo-msg').textContent = top.msg || 'กำลังโหลดข้อมูล…'; $('lo-sub').textContent = top.sub || '';
     if (!ov.hidden || timer) return;

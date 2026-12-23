@@ -3,7 +3,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 const call = (name) => (...args) => ipcRenderer.invoke(name, ...args);
 contextBridge.exposeInMainWorld('api', {
   state: call('state'), start: call('start'), saveSettings: call('saveSettings'), login: call('login'),
-  changePassword: call('changePassword'), sync: call('sync'), logout: call('logout'),
+  changePassword: call('changePassword'), recoverPassword: call('recoverPassword'), recoveryCodeNew: call('recoveryCodeNew'), sync: call('sync'), logout: call('logout'),
   listProcs: call('listProcs'), proc: call('proc'), discardErrors: call('discardErrors'), refRaw: call('refRaw'), getProc: call('getProc'), getRef: call('getRef'), appInfo: call('appInfo'),
   docInfo: call('docInfo'), docChooseRoot: call('docChooseRoot'), docOpenRoot: call('docOpenRoot'), docOpenLog: call('docOpenLog'), docSetPdf: call('docSetPdf'), docRefresh: call('docRefresh'), docActive: call('docActive'),
   mainInfo: call('mainInfo'), mainMigrate: call('mainMigrate'), backupNow: call('backupNow'), backupOpen: call('backupOpen'),

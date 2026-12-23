@@ -23,7 +23,13 @@ function setupUpdater(send) {
   autoUpdater.on('update-not-available', () => { if (state.status !== 'ready') emit({ status: 'latest', message: '' }); });
   autoUpdater.on('download-progress', (p) => emit({ status: 'downloading', percent: Math.round(p.percent || 0) }));
   autoUpdater.on('update-downloaded', (i) => emit({ status: 'ready', version: i.version, percent: 100 }));
-  autoUpdater.on('error', (e) => { if (state.status !== 'ready') emit({ status: 'error', message: 'ตรวจหรือดาวน์โหลดอัปเดตไม่ได้: ' + String((e && e.message) || e).split('\n')[0].slice(0, 200) }); });
+  // ไม่มีเน็ตเป็นเรื่องปกติของเครื่องนี้: เก็บไว้ให้ผู้ดูแลดูใน ตั้งค่า เท่านั้น ไม่ขึ้นเป็นข้อผิดพลาด
+  autoUpdater.on('error', (e) => {
+    if (state.status === 'ready') return;
+    const m = String((e && e.message) || e).split('\n')[0].slice(0, 200);
+    if (/net::|ENOTFOUND|ECONN|ETIMEDOUT|EAI_AGAIN|socket|network|getaddrinfo|ERR_INTERNET|ERR_NAME|ERR_PROXY|ERR_CONNECTION/i.test(m)) emit({ status: 'offline', message: 'ยังตรวจอัปเดตไม่ได้ (ไม่มีเน็ต) จะลองใหม่เอง' });
+    else emit({ status: 'error', message: 'ตรวจหรือดาวน์โหลดอัปเดตไม่ได้: ' + m });
+  });
 
   let busy = false;
   const check = async () => {

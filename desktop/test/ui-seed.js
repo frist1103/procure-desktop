@@ -1,0 +1,20 @@
+'use strict';
+/** ข้อมูลสมมติชุดกลางของการเดินหน้าจอ (ชื่อคน ร้าน และงานเป็นตัวอย่างทั้งหมด) */
+module.exports.seed = async (st) => {
+ st.users={officer1:{password:'NewPass9999',must_change:false,roles:['officer','head'],fails:0,active:true}};
+ const F={F01:'บันทึกขอแต่งตั้งผู้กำหนด TOR',F02:'คำสั่งแต่งตั้งผู้กำหนด TOR',F03:'ขอบเขตของงาน (TOR)',F04:'รายงานขอซื้อ',F05:'รายละเอียดแนบท้าย',F06:'รายงานผลการพิจารณา',F07:'คำสั่งแต่งตั้งผู้ตรวจรับ',F08:'ประกาศผู้ชนะ',F09:'หนังสือแจ้งลงนามในสัญญา',F10:'ใบสั่งซื้อ',F11:'ใบตรวจรับพัสดุ',F12:'ใบเบิกพัสดุ'};
+ st.forms=Object.entries(F).map(([form_key,form_name])=>({form_key,form_name}));
+ const {makeTemplate}=require('./fixtures/doc-assets'); const b64=await makeTemplate(['{{subject}}']);const base=await require('./fixtures/doc-assets').assets();
+ const step={F01:1,F02:1,F03:1,F04:2,F05:2,F06:3,F07:3,F08:3,F09:3,F10:3,F11:4,F12:5};
+ st.docAssets=Object.assign({},base,{templates:Object.entries(F).map(([k,n])=>({form_key:k,form_name:n,step:step[k],rev:'r1',b64}))});
+ st.people=['สมชาย ใจดี','สมหญิง รักงาน','วิชัย ขยันยิ่ง','มาลี สุขสันต์','ประเสริฐ มั่นคง','อรทัย แสงทอง'].map((n,i)=>({person_id:'P'+(i+1),full_name:'ครู'+n,position_title:i?'ครูชำนาญการ':'รองผู้อำนวยการ',dept:'งานตัวอย่าง',status:'active'}));
+ st.docAssets.people=st.people.map(p=>({person_id:p.person_id,prefix:'',first_name:p.full_name.split(' ')[0],last_name:p.full_name.split(' ')[1],position_title:p.position_title}));
+ st.vendors=[{vendor_id:'V1',vendor_name:'ร้านตัวอย่างเครื่องเขียน',branch:'',province:'จังหวัดตัวอย่าง'},{vendor_id:'V2',vendor_name:'ร้านตัวอย่างไอที',branch:'',province:'จังหวัดตัวอย่าง'}];
+ st.depts=[{dept_id:'D1',dept_name:'กลุ่มบริหารงานวิชาการ',dept_type:'กลุ่มบริหาร'},{dept_id:'D2',dept_name:'งานพัสดุ',dept_type:'งาน'}];
+ st.items=[{item_code:'101-002',item_name:'กระดาษถ่ายเอกสาร A4 80 แกรม',unit:'รีม'},{item_code:'101-010',item_name:'หมึกพิมพ์เลเซอร์ดำ',unit:'กล่อง'}];
+ st.projects=[1,2,3].map(i=>({project_id:'TEST-0'+i,project_name:'1.'+i+' พัฒนางานตัวอย่าง '+i,activity_name:['จัดหาวัสดุสำนักงาน','ค่ายวิชาการ','ปรับปรุงห้องเรียน'][i-1],fiscal_year:2570,budget_amount:50000*i,admin_group:'กลุ่มบริหารงานวิชาการ',responsible_unit:'งานพัสดุ',budget_source:'เงินอุดหนุน',buy_month:'01/2570',rationale:'ใช้ในงานเอกสารของโรงเรียน',objectives:'เพื่อจัดหาวัสดุให้เพียงพอ',owner_person_id:'P2'}));
+ st.planRows=st.projects.map((p,i)=>Object.assign({used:i?0:11500,jobs:i?0:1,lines:[],status:'อนุมัติ',owner_name:'ครูสมหญิง รักงาน'},p));
+;const B={brands:[{brand_id:'B1',item_code:'101-002',item_name:'กระดาษถ่ายเอกสาร A4 80 แกรม',brand:'ยี่ห้อ ก',model:'',spec:'80 แกรม',price:115,unit:'รีม',shop:'ร้านตัวอย่างเครื่องเขียน',price_date:'2026-12-01',active:'TRUE'},{brand_id:'B2',item_code:'101-002',item_name:'กระดาษถ่ายเอกสาร A4 80 แกรม',brand:'ยี่ห้อ ข',model:'',spec:'80 แกรม',price:125,unit:'รีม',shop:'ร้านตัวอย่างไอที',price_date:'2026-11-12',active:'TRUE'}],bought:[],wishes:[{wish_id:'W1',item_code:'101-002',item_name:'กระดาษถ่ายเอกสาร A4 80 แกรม',qty:50,unit:'รีม',brand:'ยี่ห้อ ก',spec:'80 แกรม',strict:'any',wish_reason:'',requester:'ครูสมหญิง รักงาน',project_id:'TEST-01',activity_name:'จัดหาวัสดุสำนักงาน',project_name:'1.1 พัฒนางานตัวอย่าง 1',state:'waiting',can_edit:true}],canWrite:true,isStaff:true,me:{name:'เจ้าหน้าที่',email:''}};
+ st.procs={}; [['หมึกพิมพ์เครื่องเลเซอร์','19','requested',4500],['วัสดุทำความสะอาดอาคาร','18','ordered',7820],['หลอดไฟ LED ห้องเรียน','17','inspected',12400],['อุปกรณ์กีฬา','16','issued',15000],['ป้ายไวนิลงานวิชาการ','15','issued',2400],['โต๊ะทำงาน','','draft',0]].forEach((x,i)=>{const id='PR0000'+(i+1);st.procs[id]={proc:{proc_id:id,fiscal_year:'2570',proc_no:x[1],status:x[2],subject:x[0],vendor_id:i%2?'V1':'V2',total_amount:x[3],updated_at:'2026-12-2'+(i%3)+' 10:0'+i+':00',rev:1},items:x[3]?[{proc_id:id,line_no:1,description:x[0],qty:1,unit:'ชุด',unit_price:x[3],amount:x[3]}]:[],specs:[],committees:[],quotes:[]}});
+ st.counter={PROC:19,INSPECT:19}; st.brands=B.brands; st.wishes=B.wishes; st.brand=B;
+};

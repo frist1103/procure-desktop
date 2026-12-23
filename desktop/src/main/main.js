@@ -71,6 +71,8 @@ function boot(opt) {
   handle('saveSettings', (s) => client.saveSettings(s));
   handle('login', (u, p) => client.login(u, p));
   handle('changePassword', (o, n) => client.changePassword(o, n));
+  handle('recoverPassword', (u, c, p) => client.recoverPassword(u, c, p));
+  handle('recoveryCodeNew', () => client.recoveryCodeNew());
   handle('sync', (opt) => client.sync(opt));
   handle('logout', () => client.logout());
   handle('listProcs', (opt) => client.listProcs(opt));

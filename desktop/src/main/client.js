@@ -13,6 +13,8 @@ const { ProcApi } = require('./proc-api');
 const { Docs } = require('./docs');
 const { MainDb } = require('./maindb');
 const { Backups } = require('./backups');
+const { LocalGateway } = require('./local/local-gateway');
+const { RemoteLink } = require('./local/remote-link');
 
 const HEARTBEAT_MS = 60 * 1000;
 const FULL_PULL_EVERY_MS = 5 * 60 * 1000;
@@ -34,12 +36,17 @@ class Client {
     this.fetch = opt.fetch;
     this.allowLocal = !!opt.allowLocal;
     this.onState = opt.onState || (() => {});
+    this.nowMs = opt.now ? () => +opt.now() : undefined;
     this.gw = null; this.store = null; this.timer = null;
     this.proc = new ProcApi(this);
     this.docs = new Docs(this, { defaultRoot: opt.docRoot || '', pdf: opt.pdf, onJob: opt.onDocJob, appVersion: opt.appVersion, templateWait: opt.templateWait });
     this.state = { pending: 0, outboxErrors: [], screen: 'setup', online: null, lastSync: '', syncing: false, error: '', warning: '', user: null, env: '', serverVersion: '' };
     fs.mkdirSync(this.dataDir, { recursive: true });
     this.main = null;
+    this.local = null; // ประตูในเครื่อง (เมื่อเครื่องนี้เป็นตัวหลักแล้ว)
+    this.remote = new RemoteLink({ dataDir: this.dataDir, box: this.box, url: () => this.settings.gatewayUrl, fetch: this.fetch, allowLocal: this.allowLocal,
+      main: () => this.main, local: () => this.local, now: opt.now, onChange: () => this._set({}),
+      onPulled: () => { if (this.store) this.sync().catch(() => {}); } });
     // สำรองในเครื่อง: ฐานหลักของเครื่อง + ฐานงานของผู้ใช้ที่ล็อกอินอยู่
     this.backups = new Backups(path.join(this.dataDir, 'backups'), () => [this.mainFile(), this.store && this.store.file], { now: opt.now });
     this._restore = (base, ok) => this.backups.latestGood(base, ok);
@@ -61,7 +68,30 @@ class Client {
   procCall(name, args) { return this.proc.call(name, args); }
   async discardErrors() { const n = this.proc.discardErrors(); await this.sync({ full: true }); return n; }
   _set(patch) { Object.assign(this.state, patch); this.onState(this.getState()); }
-  getState() { return Object.assign({}, this.state, { settings: Object.assign({}, this.settings), count: this.store ? this.store.count() : 0 }); }
+  getState() {
+    const local = this.isLocal();
+    const extra = { settings: Object.assign({}, this.settings), count: this.store ? this.store.count() : 0, mode: local ? 'local' : 'server' };
+    if (local) {
+      const r = this.remote.status();
+      const b = this.backups.list()[0];
+      Object.assign(extra, { online: null, lastBackup: b ? b.at : '', lastPush: r.lastPush, pushWaiting: r.waiting, pushStale: r.stale, pushStaleDays: r.staleDays,
+        remoteLinked: r.linked, needRecoveryCode: !!(this.state.user && this.local && !this.local.hasRecovery(this.state.user.username)) });
+    } else extra.migrateOffer = !!(this.state.user && this.main && this.isAdmin() && this.main.meta('claimed', null) === null);
+    return Object.assign({}, this.state, extra);
+  }
+  /** เครื่องนี้เป็นตัวหลักแล้ว (ย้ายข้อมูลและรับสิทธิ์ออกเลขจากเว็บแล้ว) → ทำงานในเครื่องทั้งหมด */
+  isLocal() { return !!(this.main && this.main.meta('claimed', null)); }
+  _openLocal() {
+    if (!this.local && this.isLocal()) {
+      this.local = new LocalGateway({ main: this.main, now: this.nowMs, remote: this.remote, onWrite: () => { this.state.savedAt = new Date().toISOString(); this._schedulePush(); } });
+    }
+    return this.local;
+  }
+  _schedulePush() {
+    if (this._pushTimer) return;
+    this._pushTimer = setTimeout(() => { this._pushTimer = null; this.remote.tick().then(() => this._set({})).catch(() => {}); }, 15000);
+    if (this._pushTimer.unref) this._pushTimer.unref();
+  }
 
   mainFile() { return path.join(this.dataDir, 'main', 'main.sqlite'); }
   /** เปิดฐานหลักของเครื่อง (ครั้งเดียว) — ไฟล์เสียจะเปิดจากสำเนาสำรองล่าสุดแทน */
@@ -71,6 +101,7 @@ class Client {
       this._mainOpening = MainDb.open(path.join(this.dataDir, 'main'), { restore: this._restore }).then((m) => {
         this.main = m;
         if (m.broken) { m.save(); this._noteRestore('ฐานข้อมูลหลักของเครื่อง', m.restored); }
+        this._openLocal();
         return m;
       }).finally(() => { this._mainOpening = null; });
     }
@@ -91,7 +122,23 @@ class Client {
   }
   /** สำรองทันทีหลังบันทึก/ยืนยัน/ยกเลิกงาน (เรียกจาก proc-api) — สำรองไม่ได้ไม่ทำให้การบันทึกล้ม */
   backupAfterSave(reason) {
-    try { return this.backups.snapshot(reason || 'save'); } catch (e) { this._set({ warning: 'สำรองข้อมูลในเครื่องไม่ได้: ' + e.message }); return null; }
+    reason = reason || 'save';
+    // หน้าจอบันทึกเองทุกครั้งที่หยุดพิมพ์ จึงรวมการสำรองจากการบันทึกธรรมดาเป็นช่วงละไม่เกิน 1 ครั้งต่อ 5 นาที (และสำรองตอนปิดโปรแกรม)
+    // ออกเลข ยกเลิกงาน ย้ายข้อมูล: สำรองทันที
+    if (reason === 'save' || reason === 'queued') {
+      const gap = 5 * 60000, since = this._nowMs() - (this._bkAt || 0);
+      if (since < gap) {
+        this._bkDirty = true;
+        if (!this._bkTimer) { this._bkTimer = setTimeout(() => { this._bkTimer = null; if (this._bkDirty) this._backupNow('save'); }, gap - since); if (this._bkTimer.unref) this._bkTimer.unref(); }
+        return null;
+      }
+    }
+    return this._backupNow(reason);
+  }
+  _nowMs() { return this.nowMs ? this.nowMs() : Date.now(); }
+  _backupNow(reason) {
+    this._bkDirty = false; this._bkAt = this._nowMs();
+    try { return this.backups.snapshot(reason); } catch (e) { this._set({ warning: 'สำรองข้อมูลในเครื่องไม่ได้: ' + e.message }); return null; }
   }
   isAdmin() { return !!(this.state.user && (this.state.user.roles || []).includes('admin')); }
 
@@ -99,7 +146,8 @@ class Client {
   async mainInfo() {
     await this.ensureMain();
     const list = this.backups.list();
-    return { main: this.main.status(), canMigrate: this.isAdmin() && !!this.store, loggedIn: !!this.store,
+    return { main: this.main.status(), mode: this.isLocal() ? 'local' : 'server', claimed: this.main.meta('claimed', null), remote: this.remote.status(),
+      canMigrate: !this.isLocal() && this.isAdmin() && !!this.store, loggedIn: !!this.store,
       backups: { dir: this.backups.dir, count: list.length, keep: this.backups.keep, last: list[0] || null } };
   }
 
@@ -109,20 +157,69 @@ class Client {
    */
   async migrateAll() {
     if (!this.store) throw new GatewayError('NO_SESSION', 'ล็อกอินก่อน แล้วค่อยย้ายข้อมูล');
-    if (!this.isAdmin()) throw new GatewayError('FORBIDDEN', 'ย้ายข้อมูลลงเครื่องได้เฉพาะผู้ดูแลระบบ');
-    if (this.proc.pendingIds().size) throw new GatewayError('PENDING', 'ยังมีงานรอส่งขึ้นเซิร์ฟเวอร์ — ต่อเน็ตแล้วกด "ดึงข้อมูล" ให้ส่งหมดก่อน');
     await this.ensureMain();
+    if (this.isLocal()) throw new GatewayError('ALREADY', 'เครื่องนี้เป็นตัวหลักอยู่แล้ว ข้อมูลในเครื่องใหม่กว่าเว็บ จึงไม่ย้ายทับ');
+    if (!this.isAdmin()) throw new GatewayError('FORBIDDEN', 'ย้ายข้อมูลลงเครื่องได้เฉพาะผู้ดูแลระบบ');
+    // งานที่ยังรอส่ง: ส่งขึ้นเว็บให้หมดก่อน (ไม่ทิ้ง) — ส่งไม่หมดก็ยังไม่ย้าย งานยังอยู่ในเครื่องครบ
+    await this._guard(() => this.proc.flush());
+    if (this.proc.pendingIds().size) throw new GatewayError('PENDING', 'ยังมีงานรอส่งขึ้นเว็บ ' + this.proc.pendingIds().size + ' งานที่ส่งไม่ผ่าน — ดูรายการที่แจ้งไว้ก่อน แล้วค่อยย้าย (งานยังอยู่ในเครื่องครบ)');
     const before = this.main.meta('migrated_at', '') ? this.backupAfterSave('before-migrate') : null;
-    const r = await this._guard(() => this._gateway().call('export_all'));
+    let device = this.main.meta('device_id', '');
+    if (!device) { device = 'M' + require('crypto').randomBytes(8).toString('hex'); this.main.setMeta('device_id', device); }
+    // รับข้อมูลทุกตาราง + ให้เว็บหยุดออกเลขและบันทึกงานเอง (เครื่องนี้เป็นตัวหลักนับจากนี้)
+    const r = await this._guard(() => this._gateway().call('export_all', { claim: true, device, device_name: this.settings.deviceName }));
+    if (!r.data || !r.data.claimed) throw new GatewayError('OLD_SERVER', 'เว็บรุ่นนี้ยังให้เครื่องเป็นตัวหลักไม่ได้ — แจ้งผู้ดูแลระบบ');
     const verify = this.main.importAll(r.data, { username: this.state.user.username, device: this.settings.deviceName });
+    if (!verify.ok) { this.main.save(); throw new GatewayError('VERIFY', 'จำนวนแถวที่รับมาไม่ตรงกับเว็บ — ยังไม่สลับมาใช้ในเครื่อง ลองย้ายใหม่อีกครั้ง'); }
+    this.main.setMeta('claimed', { at: new Date().toISOString(), device, by: this.state.user.username });
+    this.main.setMeta('push_dirty', {});
     this.main.save();
-    const backup = this.backupAfterSave('migrate');
+    // สลับมาใช้ประตูในเครื่อง: ผู้ที่ล็อกอินอยู่ใช้ต่อได้เลย บัตรผ่านของเว็บเก็บไว้ใช้ส่งข้อมูลเบื้องหลัง
+    const remoteToken = this.gw ? this.gw.token : '';
+    this._stopHeartbeat();
+    this._openLocal();
+    this.remote.adopt(this.state.user.username, remoteToken);
+    const ls = this.local.sessionFor(this.state.user.username, this.settings.deviceName);
+    this._writeJson('session.json', { username: ls.user.username, token: this.box.encrypt(ls.token), session_id: ls.session_id, user: ls.user, local: true });
+    this._set({ user: ls.user, online: null, warning: this._warn(''), error: '' });
+    this.store.set('data_version', '');
+    await this.sync({ full: true });
+    const backup = this.backupAfterSave('migrate'); // หลังสลับเสร็จ: สำเนานี้เปิดใช้ต่อได้ทันทีถ้าไฟล์เสีย
+    this._startHeartbeat();
     return Object.assign(await this.mainInfo(), { verify, backup, before });
+  }
+
+  /** รหัสกู้คืน (ลืมรหัสผ่าน) — ออกใหม่ แสดงครั้งเดียว */
+  async recoveryCodeNew() {
+    if (!this.isLocal()) throw new GatewayError('NOT_LOCAL', 'ใช้ได้เมื่อย้ายข้อมูลลงเครื่องแล้ว');
+    const r = await this.local.call('recovery_new', {});
+    this._set({});
+    return r.data;
+  }
+
+  /** ลืมรหัสผ่าน: ชื่อผู้ใช้ + รหัสกู้คืน → ตั้งรหัสใหม่และเข้าใช้งานเลย (ได้รหัสกู้คืนชุดใหม่) */
+  async recoverPassword(username, code, newPw) {
+    await this.ensureMain();
+    if (!this.isLocal()) throw new GatewayError('NOT_LOCAL', 'ลืมรหัสผ่าน: ให้ผู้ดูแลระบบตั้งรหัสชั่วคราวให้ในเว็บ');
+    const r = await this.local.call('recover', { username, code, new_password: newPw });
+    await this._afterLocalLogin(r.data);
+    this.remote.loginBackground(r.data.user.username, newPw, this.settings.deviceName);
+    return Object.assign(this.getState(), { recovery_code: r.data.recovery_code });
+  }
+
+  async _afterLocalLogin(d) {
+    this._writeJson('session.json', { username: d.user.username, token: this.box.encrypt(d.token), session_id: d.session_id, user: d.user, local: true });
+    if (this.store) this.store.close();
+    this.store = await this._openStore(d.user.username);
+    this._set({ user: d.user, warning: this._warn(d.warning), error: '', screen: d.must_change ? 'must_change' : 'main' });
+    this.refreshOutboxState();
+    if (!d.must_change) { await this.sync(); this._startHeartbeat(); }
   }
 
   backupNow() { const n = this.backups.snapshot('manual'); if (!n) throw new GatewayError('NOTHING', 'ยังไม่มีไฟล์ข้อมูลในเครื่องให้สำรอง'); return n; }
 
   _gateway() {
+    if (this._openLocal()) return this.local;
     if (!this.gw || this.gw.url !== this.settings.gatewayUrl) this.gw = new Gateway({ url: this.settings.gatewayUrl, fetch: this.fetch, allowLocal: this.allowLocal });
     return this.gw;
   }
@@ -136,7 +233,8 @@ class Client {
       if (!r.data || !r.data.pong) throw new GatewayError('BAD_RESPONSE', 'ลิงก์นี้ไม่ใช่ประตูของระบบจัดซื้อ');
       next.env = r.data.env || '';
       this._set({ serverVersion: r.data.version });
-      if (this.session()) await this.logout(true); // เปลี่ยนเซิร์ฟเวอร์ = ต้องล็อกอินใหม่
+      if (this.isLocal()) this.remote.forget(); // เครื่องเป็นตัวหลัก: เปลี่ยนแค่ที่ส่งข้อมูลสำรอง ล็อกอินในเครื่องใช้ต่อได้
+      else if (this.session()) await this.logout(true); // เปลี่ยนเซิร์ฟเวอร์ = ต้องล็อกอินใหม่
     }
     this.settings = next;
     this._writeJson('settings.json', this.settings);
@@ -148,7 +246,9 @@ class Client {
 
   /** เปิดโปรแกรม: ถ้ามีเซสชันเดิม ใช้ต่อเลย (ทำงานกับข้อมูลในเครื่องได้แม้ไม่มีเน็ต) */
   async start() {
-    this.ensureMain().catch((e) => this._set({ warning: this._warn('เปิดฐานข้อมูลหลักของเครื่องไม่ได้: ' + e.message) })); // ไม่ให้หน้าจอรอ
+    const opening = this.ensureMain().catch((e) => { this._set({ warning: this._warn('เปิดฐานข้อมูลหลักของเครื่องไม่ได้: ' + e.message) }); return null; });
+    if (fs.existsSync(this.mainFile())) await opening; // เคยย้ายข้อมูลลงเครื่อง: ต้องรู้ก่อนว่าเครื่องเป็นตัวหลักหรือยัง (เปิดไฟล์ในเครื่อง ไม่ใช้เน็ต)
+    if (this.isLocal()) return this._startLocal();
     if (!this.settings.gatewayUrl) return this._set({ screen: 'setup' });
     const s = this.session();
     if (!s) return this._set({ screen: 'login' });
@@ -161,8 +261,28 @@ class Client {
     if (this.state.screen === 'main') { await this.sync(); this._startHeartbeat(); }
   }
 
+  /** เปิดโปรแกรมเมื่อเครื่องเป็นตัวหลัก: ไม่แตะเน็ตเลย เซสชันเดิมใช้ต่อได้ */
+  async _startLocal() {
+    const s = this.session();
+    if (!s || !s.local) { if (s) this._clearSession(); return this._set({ screen: 'login' }); }
+    let token = '';
+    try { token = this.box.decrypt(s.token); } catch (e) { this._clearSession(); return this._set({ screen: 'login', error: 'อ่านบัตรผ่านในเครื่องไม่ได้ — กรุณาล็อกอินใหม่' }); }
+    let me;
+    try { this.local.token = token; me = (await this.local.call('me', {})).data; } catch (e) { this._clearSession(); this.local.token = ''; return this._set({ screen: 'login', error: e.message }); }
+    this.store = await this._openStore(s.username);
+    this._set({ user: me.user, screen: me.user.must_change ? 'must_change' : 'main', lastSync: this.store.get('last_sync', '') });
+    this.refreshOutboxState();
+    if (this.state.screen === 'main') { await this.sync(); this._startHeartbeat(); }
+  }
+
   async login(username, password) {
     this._set({ error: '', warning: '' });
+    if (this.isLocal()) {
+      const r = await this.local.call('login', { username, password, device: this.settings.deviceName });
+      await this._afterLocalLogin(r.data);
+      this.remote.loginBackground(r.data.user.username, password, this.settings.deviceName); // เบื้องหลัง ไม่ต้องรอ
+      return this.getState();
+    }
     const g = this._gateway();
     const r = await g.login(username, password, this.settings.deviceName);
     const d = r.data;
@@ -177,7 +297,7 @@ class Client {
 
   async changePassword(oldPw, newPw) {
     if (String(newPw || '').length < 8) throw new GatewayError('WEAK_PASSWORD', 'รหัสผ่านต้องยาวอย่างน้อย 8 ตัว');
-    await this._guard(() => this._gateway().changePassword(oldPw, newPw));
+    await this._guard(() => this._gateway().call('change_password', { old_password: oldPw, new_password: newPw }));
     const s = this.session();
     s.user = Object.assign({}, s.user, { must_change: false });
     this._writeJson('session.json', s);
@@ -196,7 +316,7 @@ class Client {
     } catch (e) {
       if (e.sessionDead) { this._stopHeartbeat(); this._clearSession(); this._set({ screen: 'login', error: e.message, online: true }); }
       else if (e.code === 'MUST_CHANGE') this._set({ screen: 'must_change' });
-      else if (e.offline) this._set({ online: false });
+      else if (e.offline && !this.isLocal()) this._set({ online: false }); // เครื่องเป็นตัวหลัก: เน็ตเป็นเรื่องเบื้องหลัง ไม่ขึ้นสถานะออฟไลน์
       throw e;
     }
   }
@@ -226,6 +346,8 @@ class Client {
       this.lastPullMs = Date.now();
       this._set({ lastSync: now, syncing: false });
       this.docs.afterSync();
+      // ปุ่ม "ส่งสำเนาขึ้นเว็บตอนนี้": ส่งทันที (ปกติส่งเองเบื้องหลังหลังบันทึก 15 วินาที)
+      if (opt.push && this.isLocal()) { await this.remote.tick(false).catch(() => null); this._set({}); }
       return { received: n, ref: needRef };
     } catch (e) {
       this._set({ syncing: false, error: e.sessionDead ? this.state.error : e.message });
@@ -236,6 +358,7 @@ class Client {
 
   async heartbeat() {
     if (!this.store) return;
+    if (this.isLocal()) { await this.remote.tick(); this._set({}); return; } // งานเบื้องหลังกับเว็บ ไม่กระทบหน้าจอ
     try {
       const r = await this._guard(() => this._gateway().call('ping'));
       const pd = r.data || {};
@@ -251,7 +374,8 @@ class Client {
 
   async logout(silent) {
     this._stopHeartbeat();
-    try { if (this.gw && this.gw.token) await this.gw.logout(); } catch (e) { /* ออฟไลน์ก็ออกในเครื่องได้ */ }
+    if (this.isLocal()) { try { await this.local.call('logout', {}); } catch (e) { /* บัตรผ่านใช้ไม่ได้อยู่แล้ว */ } }
+    else try { if (this.gw && this.gw.token) await this.gw.logout(); } catch (e) { /* ออฟไลน์ก็ออกในเครื่องได้ */ }
     this._clearSession();
     if (this.store) { if (this.settings.clearOnLogout && !this.store.outboxList().length) this.store.destroy(); /* มีงานรอส่ง: เก็บไว้ ส่งเมื่อล็อกอินอีกครั้ง */ else this.store.close(); this.store = null; }
     this._set({ screen: 'login', user: null, warning: '', error: '', lastSync: '' });
@@ -261,7 +385,7 @@ class Client {
   listProcs(opt) { return this.store ? this.store.listProcs(opt) : []; }
   getProc(id) { return this.store ? this.store.getProc(id) : null; }
   getRef() { return this.store ? { ref: this.store.get('ref', null), meta: this.store.get('meta', null) } : { ref: null, meta: null }; }
-  shutdown() { this._stopHeartbeat(); if (this.store) this.store.close(); this.store = null; if (this.main) this.main.close(); this.main = null; }
+  shutdown() { this._stopHeartbeat(); if (this._pushTimer) clearTimeout(this._pushTimer); if (this._bkTimer) clearTimeout(this._bkTimer); this._bkTimer = null; if (this._bkDirty && this.main) this._backupNow('close'); if (this.store) this.store.close(); this.store = null; if (this.main) this.main.close(); this.main = null; }
 }
 
 module.exports = { Client, stampMinus };
