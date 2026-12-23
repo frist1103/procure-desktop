@@ -62,6 +62,7 @@ function boot(opt) {
     allowLocal: !!opt.allowLocal && !app.isPackaged,
     docRoot: opt.docRoot || path.join(app.getPath('documents'), 'ระบบจัดซื้อพัสดุ'),
     pdf: opt.pdf,
+    appVersion: require('../../package.json').version,
     onState: (s) => { if (win && !win.isDestroyed()) win.webContents.send('state', s); },
     onDocJob: (j) => { if (win && !win.isDestroyed()) win.webContents.send('docjob', j); }
   });

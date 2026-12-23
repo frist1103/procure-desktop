@@ -52,8 +52,10 @@ class ProcApi {
       apiProcAddDepartment: () => { throw new GatewayError('NOT_YET', 'เพิ่มหน่วยงานใหม่ทำในเว็บไปก่อน แล้วกด "ดึงข้อมูล" ในโปรแกรม'); },
       apiProcSaveVendor: () => { throw new GatewayError('NOT_YET', 'เพิ่ม/แก้ผู้ขายทำในเว็บไปก่อน แล้วกด "ดึงข้อมูล" ในโปรแกรม'); }
     }[name];
-    const plan = { apiPlanOverview: 'overview', apiPlanFile: 'file', apiPlanSheet: 'sheet', apiPlanInbox: 'inbox', apiPlanApply: 'apply', apiPlanReject: 'reject', apiPlanSetSheet: 'set_sheet' }[name];
+    const plan = { apiPlanOverview: 'overview', apiPlanFile: 'file', apiPlanSheet: 'sheet', apiPlanInbox: 'inbox', apiPlanApply: 'apply', apiPlanReject: 'reject', apiPlanSetSheet: 'set_sheet', apiPlanExport: 'export' }[name];
     if (plan) return this.plan(plan, args || []);
+    const brand = { apiBrandAll: 'all', apiBrandSave: 'save', apiBrandActive: 'active', apiWishSave: 'wish_save', apiWishCancel: 'wish_cancel' }[name];
+    if (brand) return this.brand(brand, args || []);
     if (!fn) throw new GatewayError('NOT_YET', 'โปรแกรมยังไม่รองรับคำสั่ง ' + name);
     return fn.apply(this, args || []);
   }
@@ -68,6 +70,20 @@ class ProcApi {
     }
     if (op === 'apply') { try { await this.c.sync(); } catch (e) { /* บันทึกแล้ว รอบดึงข้อมูลถัดไปจะได้เอง */ } }
     return r.data;
+  }
+
+  /** ยี่ห้อ ราคา และของที่เจ้าของโครงการต้องการ: อยู่ที่เซิร์ฟเวอร์ · อ่านตอนออฟไลน์ใช้ชุดล่าสุดที่เคยดึง */
+  async brand(op, args) {
+    try {
+      const r = await this.c._guard(() => this.gw.call('brand', { op, args }));
+      if (op === 'all') this.store.set('brand_all', r.data);
+      return r.data;
+    } catch (e) {
+      if (op === 'all' && e.offline) { const old = this.store.get('brand_all', null); if (old) return Object.assign({}, old, { canWrite: false, offline: true }); }
+      if (e.offline) throw new GatewayError(e.code, 'ส่วนนี้ต้องต่ออินเทอร์เน็ต');
+      if (e.code === 'UNKNOWN_ACTION') throw new GatewayError(e.code, 'เซิร์ฟเวอร์รุ่นนี้ยังไม่มีฐานยี่ห้อ — แจ้งผู้ดูแลระบบ');
+      throw e;
+    }
   }
 
   // ---------- อ่าน (จากเครื่อง) ----------

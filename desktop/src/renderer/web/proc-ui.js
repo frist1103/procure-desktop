@@ -367,7 +367,7 @@
       committees: { TOR: ['', '', ''], INSPECT: ['', '', ''] }, quote: { offered_price: '', agreed_price: '' }, vendor: null
     };
   }
-  function blankItem() { return { description: '', qty: '1', unit: '', unit_price: '', std_price: '', item_code: '', post_to_ledger: 'Y', is_asset: 'N', brand: '', model: '', buy_note: '' }; }
+  function blankItem() { return { description: '', qty: '1', unit: '', unit_price: '', std_price: '', item_code: '', post_to_ledger: 'Y', is_asset: 'N', brand: '', model: '', buy_note: '', wish_id: '' }; }
 
   /** ข้อมูลจากเซิร์ฟเวอร์ → รูปแบบฟอร์ม */
   function fromServer(d) {
@@ -386,7 +386,7 @@
       items: (d.items && d.items.length ? d.items : [blankItem()]).slice().sort(function (a, b) { return num(a.line_no) - num(b.line_no); }).map(function (i) {
         return { description: i.description, qty: String(i.qty), unit: i.unit, unit_price: String(i.unit_price), std_price: i.std_price === '' || i.std_price === undefined ? '' : String(i.std_price),
           item_code: i.item_code || '', post_to_ledger: i.post_to_ledger || 'Y', is_asset: i.is_asset || 'N',
-          brand: i.brand || '', model: i.model || '', buy_note: i.buy_note || '' };
+          brand: i.brand || '', model: i.model || '', buy_note: i.buy_note || '', wish_id: i.wish_id || '' };
       }),
       specs: specs, committees: cm, quote: { offered_price: q.offered_price || '', agreed_price: q.agreed_price || '' }, vendor: d.vendor || null
     };
@@ -444,7 +444,7 @@
     ensureMeta().then(function () {
       E = { data: blankJob(), step: 1, base: '', dirty: false, changed: {}, docs: {}, log: null, canEdit: true, canVoid: false, folderUrl: '', isNew: true, ver: 0 };
       renderEditor();
-      toast('เริ่มงานใหม่ — ระบบเสนอวันที่ให้แล้ว แก้ได้ทุกช่อง');
+      toast('เริ่มงานใหม่ — ระบบเสนอวันที่ให้แล้ว แก้ได้ทุกช่อง'); loadBrand();
     });
   }
   function stepFor(proc, items, keepStep) {
@@ -460,6 +460,7 @@
   var openSeq = 0;
   function openJob(id, keepStep) {
     var seq = ++openSeq;
+    loadBrand();
     var fromCache = keep() ? idb.get('proc:job2:' + id) : Promise.resolve(null);
     fromCache.then(function (c) {
       if (seq !== openSeq) return;
@@ -682,7 +683,7 @@
     if (E.step === 5) step5Defaults();
     REQ = reqKeys(E.step);
     var h = [step1, step2, step3, step4, step5][E.step - 1]();
-    $('ed-body').innerHTML = h;
+    $('ed-body').innerHTML = '<div id="brand-leak"></div>' + h;
     Array.prototype.forEach.call($('ed-body').querySelectorAll('textarea'), autoGrow);
     bindStep();
     refreshComputed();
@@ -823,14 +824,14 @@
         '<div class="fld s"><span class="lbl">ราคากลาง/มาตรฐาน ต่อหน่วย</span><input class="p-in num" inputmode="decimal" data-it="' + i + '" data-ik="std_price" placeholder="= ราคาต่อหน่วย" value="' + esc(it.std_price) + '"' + dis() + '></div>' +
         '<div class="amt" data-amt="' + i + '">' + money(num(it.qty) * num(it.unit_price)) + '</div><span></span>' +
         '<div class="hint" data-hint="' + i + '"' + (it._hint ? '' : ' hidden') + '>' + esc(it._hint || '') + '</div>' +
-        '<div class="buy"><span class="cap">🛒 ข้อมูลสำหรับผู้ไปซื้อ — เก็บในฐานข้อมูล ไม่พิมพ์ลงเอกสาร</span>' +
+        '<div class="buy"><span class="cap">🛒 ข้อมูลสำหรับผู้ไปซื้อ — เก็บในฐานข้อมูล ไม่พิมพ์ลงเอกสาร</span>' + (BR ? BR.wantHtml(it.wish_id) : '') +
         '<div class="fld"><span class="lbl">ยี่ห้อ</span><input class="p-in item-brand" data-it="' + i + '" data-ik="brand" placeholder="เช่น Double A" value="' + esc(it.brand) + '"' + dis() + '></div>' +
         '<div class="fld"><span class="lbl">รุ่น / สเปกเพิ่มเติม</span><input class="p-in" data-it="' + i + '" data-ik="model" placeholder="เช่น 80 แกรม สีขาว" value="' + esc(it.model) + '"' + dis() + '></div>' +
-        '<div class="fld"><span class="lbl">หมายเหตุสำหรับผู้ซื้อ</span><input class="p-in" data-it="' + i + '" data-ik="buy_note" placeholder="เช่น ยี่ห้อใดก็ได้ / ร้านเดิม" value="' + esc(it.buy_note) + '"' + dis() + '></div></div>' +
+        '<div class="fld"><span class="lbl">หมายเหตุสำหรับผู้ซื้อ</span><input class="p-in" data-it="' + i + '" data-ik="buy_note" placeholder="เช่น ยี่ห้อใดก็ได้ / ร้านเดิม" value="' + esc(it.buy_note) + '"' + dis() + '></div><div class="br-cmp" data-brand-cmp="' + i + '"></div></div>' +
         '<div class="flags"><label><input type="checkbox" data-it="' + i + '" data-ik="post_to_ledger"' + (it.post_to_ledger === 'N' ? ' checked' : '') + dis() +
         '> ไม่ต้องลงคลัง <span class="muted">(เช่น ค่าบริการ ค่าประกัน)</span></label>' +
         '<label><input type="checkbox" data-it="' + i + '" data-ik="is_asset"' + (it.is_asset === 'Y' ? ' checked' : '') + dis() + '> เป็นครุภัณฑ์</label></div></div>';
-    }).join('') + '</div>' + (E.canEdit ? '<button class="btn small addbtn" data-act="additem" style="margin-top:10px">＋ เพิ่มรายการ</button>' : '') +
+    }).join('') + '</div>' + (E.canEdit ? '<button class="btn small addbtn" data-act="additem" style="margin-top:10px">＋ เพิ่มรายการ</button> <button class="btn small addbtn" id="wish-pull" data-act="pullwish" style="margin-top:10px" hidden></button>' : '') +
       '<div class="totals"><div>รวมเป็นเงินทั้งสิ้น <b id="tot">' + money(total) + '</b> บาท</div><div class="txt" id="tot-t">(' + esc(bahtText(total)) + ')</div>' +
       '<div class="txt" id="tot-v"></div></div>' + (planBudget() ? '<div class="pl-card" style="margin-top:10px"><div class="small">' + esc(P.activity_name) + '</div><div class="b" data-plan-budget></div></div>' : '');
     var v = E.data.vendor;
@@ -904,9 +905,11 @@
     var h = histOf(row); if (!h) { row._hint = ''; return false; }
     var did = false;
     if (!nz(row.unit) && h.unit) { row.unit = h.unit; did = true; }
-    if (!nz(row.unit_price)) { row.unit_price = String(h.price); did = true; }
+    // ระบุยี่ห้อไว้แล้วและไม่ตรงกับครั้งก่อน: ไม่เอาราคาของยี่ห้ออื่นมาใส่
+    var same = !nz(row.brand) || itemKey(row.brand) === itemKey(h.brand);
+    if (!nz(row.unit_price) && same) { row.unit_price = String(h.price); did = true; }
     if (!nz(row.brand) && h.brand) { row.brand = h.brand; did = true; }
-    if (!nz(row.model) && h.model) { row.model = h.model; did = true; }
+    if (!nz(row.model) && h.model && same) { row.model = h.model; did = true; }
     row._hint = 'ราคาล่าสุด ' + money(h.price) + ' บาท' + (h.unit ? '/' + h.unit : '') + (h.brand ? ' · ยี่ห้อ ' + h.brand : '') +
       (/\//.test(h.job) ? ' · งาน ' : ' · งานร่าง ') + h.job + (h.date ? ' (' + thDate(h.date) + ')' : '') + (did ? ' — เติมให้แล้ว แก้ได้' : '');
     return did;
@@ -974,8 +977,8 @@
     });
     Array.prototype.forEach.call(body.querySelectorAll('.item-brand'), function (el) {
       var i = Number(el.getAttribute('data-it'));
-      combo(el, { source: function () { var h = histOf(E.data.items[i]); return (h ? h.brands : []).map(function (b) { return { b: b }; }); }, text: function (x) { return x.b; },
-        onPick: function (x) { E.data.items[i].brand = x.b; el.value = x.b; markDirty('รายการพัสดุ'); }, empty: 'ยังไม่เคยบันทึกยี่ห้อของพัสดุนี้ — พิมพ์ได้เลย' });
+      combo(el, { source: function () { var h = histOf(E.data.items[i]), l = (h ? h.brands : []).slice(); if (BR) BR.brandNames(E.data.items[i], E.data.proc.proc_id).forEach(function (b) { if (!l.some(function (x) { return itemKey(x) === itemKey(b); })) l.push(b); }); return l.map(function (b) { return { b: b }; }); }, text: function (x) { return x.b; },
+        onPick: function (x) { E.data.items[i].brand = x.b; el.value = x.b; markDirty('รายการพัสดุ'); refreshComputed(); }, empty: 'ยังไม่เคยบันทึกยี่ห้อของพัสดุนี้ — พิมพ์ได้เลย' });
     });
     // พิมพ์ชื่อเอง (ไม่เลือกจากทะเบียน): ออกจากช่องแล้วลองหาราคาล่าสุดจากชื่อที่ตรงกัน
     if (!body.__fo) body.addEventListener('focusout', body.__fo = function (e) {
@@ -1046,6 +1049,16 @@
     else if (t.hasAttribute('data-cmrm')) { cmteChange(t.getAttribute('data-cmrm'), 'rm', Number(t.getAttribute('data-i'))); }
     else if (t.hasAttribute('data-cmset')) { cmteChange(t.getAttribute('data-cmset'), t.getAttribute('data-n') === '1' ? 'one' : 'group'); }
     else if (act === 'additem') { E.data.items.push(blankItem()); markDirty('รายการพัสดุ'); renderStep(); focusLast('.item-desc'); }
+    else if (act === 'pullwish') pullWish();
+    else if (t.hasAttribute('data-brand-use')) {
+      var bu = t.getAttribute('data-brand-use').split(':'), msg = BR.applyRef(E.data.items[Number(bu[0])], Number(bu[1]), E.data.proc.proc_id);
+      if (msg) { markDirty('รายการพัสดุ'); renderStep(); toast(msg); }
+    }
+    else if (t.hasAttribute('data-brand-keep')) {
+      t.disabled = true;
+      BR.keepRow(E.data.items[Number(t.getAttribute('data-brand-keep'))], E.data.vendor, E.data.proc.request_date).then(function (r) { toast(r.result === 'older' ? 'ในฐานมีราคาที่ใหม่กว่าอยู่แล้ว จึงไม่เปลี่ยน' : 'เก็บเข้าฐานแล้ว'); if (E && $('ed-body')) refreshComputed(); })
+        .catch(function (e2) { t.disabled = false; toast(e2.message, true); });
+    }
     else if (act === 'redate') {
       modal({ title: 'เสนอวันที่ใหม่ทั้งหมด?', html: '<p>ระบบจะคำนวณวันที่ทุกขั้นใหม่จากวันที่บันทึกขอแต่งตั้ง TOR (' + esc(thDate(E.data.proc.tor_memo_date)) +
         ') และ<b>เขียนทับ</b>วันที่ที่กรอกไว้</p>', buttons: [{ label: 'ยกเลิก', value: false }, { label: 'เสนอวันที่ใหม่', value: true, cls: 'primary' }] })
@@ -1063,8 +1076,45 @@
   }
   function focusLast(sel) { var els = $('ed-body').querySelectorAll(sel); if (els.length) els[els.length - 1].focus(); }
 
+  // ---------- ยี่ห้อ ราคาอ้างอิง และความต้องการของเจ้าของโครงการ (BrandUI) ----------
+  var BR = window.BrandUI;
+  function usedWishes() { return E.data.items.map(function (i) { return i.wish_id; }).filter(nz); }
+  /** ข้อความที่จะลงเอกสาร (ไม่รวมช่องสำหรับผู้ไปซื้อ) */
+  function docTexts() {
+    var P = E.data.proc, S = E.data.specs, out = [['ชื่องาน', P.subject], ['ชื่อแบบสั้น', P.subject_short], ['เหตุผลความจำเป็น', P.reason], ['หัวข้อรายละเอียดงาน', S.spec_title], ['ข้อความในใบสั่งซื้อ', P.po_line_desc], ['ชื่อโครงการ e-GP', P.egp_project_name]];
+    S.background.forEach(function (t) { out.push(['ความเป็นมา', t]); }); S.objective.forEach(function (t) { out.push(['วัตถุประสงค์', t]); }); S.spec.forEach(function (t) { out.push(['รายละเอียดคุณลักษณะ', t]); });
+    E.data.items.forEach(function (i, n) { out.push(['รายการที่ ' + (n + 1), i.description]); });
+    return out;
+  }
+  function refreshBrand() {
+    if (!BR || !E || !$('ed-body')) return;
+    var id = E.data.proc.proc_id, body = $('ed-body'), set = function (el, h) { if (el && el.__h !== h) { el.__h = h; el.innerHTML = h; } };
+    set($('brand-leak'), BR.leakHtml(BR.leaks(E.data.items, docTexts(), id)));
+    Array.prototype.forEach.call(body.querySelectorAll('[data-brand-cmp]'), function (el) { var i = Number(el.getAttribute('data-brand-cmp')); if (E.data.items[i]) set(el, BR.cmpHtml(E.data.items[i], i, id, E.canEdit)); });
+    var b = $('wish-pull');
+    if (b) { var w = BR.waiting(E.data.proc, usedWishes()), m = w.filter(function (x) { return x.mine; }).length; b.hidden = !w.length; b.textContent = '＋ ดึงของที่เจ้าของโครงการต้องการ (' + (m ? m + ' ของกิจกรรมนี้' : w.length) + ')'; }
+  }
+  function loadBrand() { if (BR) BR.load().then(function () { if (E) refreshBrand(); }).catch(function () { /* ไม่มีเน็ต: กรอกยี่ห้อเองได้ตามปกติ */ }); }
+  function pullWish() {
+    BR.pickWishes(E.data.proc, usedWishes()).then(function (rows) {
+      if (!rows.length) return;
+      E.data.items = E.data.items.filter(function (i) { return nz(i.description); });
+      var cats = {}; ref('categories').forEach(function (c) { cats[c.cat_code] = c; });
+      rows.forEach(function (r) {
+        var row = blankItem(); Object.keys(r).forEach(function (k) { row[k] = r[k]; });
+        var it = row.item_code && ref('items').filter(function (x) { return String(x.item_code) === String(row.item_code); })[0], c = it && cats[it.cat_code];
+        if (c && /ครุภัณฑ์/.test(String(c.type) + String(c.cat_name))) row.is_asset = 'Y';
+        var p = BR.priceOf(row, E.data.proc.proc_id);
+        if (p) { row.unit_price = String(p.price); if (!nz(row.unit)) row.unit = p.unit; } else fillFromHistory(row);
+        E.data.items.push(row);
+      });
+      markDirty('รายการพัสดุ'); renderStep(); toast('ใส่ ' + rows.length + ' รายการแล้ว ตรวจราคาก่อนบันทึก');
+    });
+  }
+
   function refreshComputed() {
     var P = E.data.proc, body = $('ed-body');
+    refreshBrand();
     Array.prototype.forEach.call(body.querySelectorAll('[data-baht]'), function (el) { var v = num(P[el.getAttribute('data-baht')]); el.textContent = v ? money(v) + ' บาท (' + bahtText(v) + ')' : ''; });
     if ($('tot')) {
       var t = itemsTotal();
@@ -1399,7 +1449,7 @@
           busyOff();
           var src = fromServer(d), w = function (k) { return c.what.indexOf(k) >= 0; };
           if (w('tor')) E.data.specs = src.specs;
-          if (w('items')) E.data.items = src.items.length ? src.items : [blankItem()];
+          if (w('items')) { E.data.items = src.items.length ? src.items : [blankItem()]; E.data.items.forEach(function (i) { i.wish_id = ''; }); } // ความต้องการผูกกับงานเดิมเท่านั้น
           if (w('cmte')) E.data.committees = src.committees;
           if (w('proj')) ['project_id', 'activity_name', 'project_name', 'admin_group', 'responsible_unit', 'budget_type', 'budget_source', 'reason', 'dept'].forEach(function (k) { E.data.proc[k] = src.proc[k] || ''; });
           if (w('proj') && !(PL && PL.find(E.data.proc.project_id))) { E.data.proc.project_id = ''; E.data.proc.activity_name = ''; } // กิจกรรมที่ไม่อนุมัติแล้ว ไม่ผูกงานใหม่
@@ -1441,5 +1491,5 @@
     });
   }
 
-  window.ProcUI = { show: show, docsUpdated: docsUpdated, openJob: openFromOutside, isDirty: function () { return !!(E && (E.dirty || E.saving)); } };
+  window.ProcUI = { show: show, modal: modal, combo: combo, docsUpdated: docsUpdated, openJob: openFromOutside, isDirty: function () { return !!(E && (E.dirty || E.saving)); } };
 })();

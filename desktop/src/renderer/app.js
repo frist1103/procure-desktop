@@ -40,9 +40,10 @@ async function loadRefForProc() {
 let view = 'proc';
 function setView(v) {
   view = v;
-  $('page-proc').hidden = v !== 'proc'; $('page-plan').hidden = v !== 'plan';
+  $('page-proc').hidden = v !== 'proc'; $('page-plan').hidden = v !== 'plan'; $('page-brand').hidden = v !== 'brand'; $('page-wish').hidden = v !== 'wish';
   document.querySelectorAll('#main-nav button').forEach((b) => { if (b.dataset.view === v) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
   if (v === 'plan') window.PlanUI.show();
+  if (v === 'brand' || v === 'wish') window.BrandUI.show(v);
 }
 $('main-nav').onclick = (e) => { const b = e.target.closest('[data-view]'); if (b && b.dataset.view !== view) setView(b.dataset.view); };
 A.refresh = () => loadRefForProc().catch(() => {}); // หลังนำเข้ากิจกรรม โปรแกรมดึงข้อมูลให้แล้ว เหลือโหลดเข้าหน้าจอ

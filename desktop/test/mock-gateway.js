@@ -95,6 +95,22 @@ function createMock() {
         const have = req.have || {}, d = st.docAssets;
         return { ok: true, data: Object.assign({}, d, { templates: d.templates.map((t) => (have[t.form_key] === t.rev ? Object.assign({}, t, { b64: undefined }) : t)) }) };
       }
+      case 'brand': { // ฐานยี่ห้อ (0.10): ตัวตรวจจริงอยู่ที่เซิร์ฟเวอร์ ตรงนี้จำลองพอให้หน้าจอทำงานได้
+        st.brands = st.brands || []; st.wishes = st.wishes || [];
+        const a0 = (req.args || [])[0] || {};
+        if (req.op === 'all') return { ok: true, data: { brands: st.brands, bought: [], wishes: st.wishes.map((w) => Object.assign({}, w, { state: w.state === 'cancelled' ? 'cancelled' : 'waiting', job: null, can_edit: w.state !== 'cancelled' })), canWrite: true, isStaff: true, me: { name: u.display_name || u.username, email: '' } } };
+        if (req.op === 'save') {
+          if (!(Number(a0.price) > 0)) return err('FAILED', 'ราคาต้องมากกว่า 0');
+          let r = a0.brand_id && st.brands.find((b) => b.brand_id === a0.brand_id);
+          if (!r) { r = { brand_id: 'B' + String(st.brands.length + 1).padStart(5, '0'), active: 'TRUE' }; st.brands.push(r); }
+          Object.assign(r, { item_code: a0.item_code || '', item_name: a0.item_name, brand: a0.brand, model: a0.model || '', spec: a0.spec || '', unit: a0.unit || '', price: Number(a0.price), price_date: a0.price_date || '2026-12-23', shop: a0.shop || '', source: a0.source || 'กรอกเอง' });
+          return { ok: true, data: Object.assign({ result: 'new' }, r) };
+        }
+        if (req.op === 'active') { const r = st.brands.find((b) => b.brand_id === req.args[0]); if (!r) return err('FAILED', 'ไม่พบรายการยี่ห้อ'); r.active = req.args[1] ? 'TRUE' : 'FALSE'; return { ok: true, data: { brand_id: r.brand_id, active: !!req.args[1] } }; }
+        if (req.op === 'wish_save') { const w = Object.assign({ wish_id: 'W' + String(st.wishes.length + 1).padStart(5, '0'), state: 'open' }, a0); if (!a0.wish_id) st.wishes.push(w); return { ok: true, data: { wish_id: w.wish_id } }; }
+        if (req.op === 'wish_cancel') { const w = st.wishes.find((x) => x.wish_id === req.args[0]); if (w) w.state = 'cancelled'; return { ok: true, data: { wish_id: req.args[0] } }; }
+        return err('FAILED', 'ไม่รู้จัก ' + req.op);
+      }
       case 'void': {
         if (!u.roles.some((r) => ['head', 'admin'].includes(r))) return err('FAILED', 'ต้องเป็นหัวหน้าเจ้าหน้าที่หรือผู้ดูแลระบบ');
         const d = st.procs[req.proc_id]; d.proc.status = 'void'; d.proc.void_reason = req.reason; d.proc.rev += 1; st.now += 1000; d.proc.updated_at = stamp(st.now);
@@ -110,11 +126,12 @@ function createMock() {
     rq.on('end', () => {
       if (st.offline) { rq.socket.destroy(); return; }
       if (st.html) { rs.writeHead(200, { 'Content-Type': 'text/html' }); rs.end('<html>Sign in</html>'); return; }
-      let out;
-      try { out = handle(JSON.parse(body)); } catch (e) { out = err('BAD_JSON', 'คำขอไม่ใช่ JSON'); }
+      let out, act = '';
+      try { const q = JSON.parse(body); act = q.action; out = handle(q); } catch (e) { out = err('BAD_JSON', 'คำขอไม่ใช่ JSON'); }
       Object.assign(out, { api_version: '1', ms: 1, server_time: stamp(st.now) });
-      rs.writeHead(200, { 'Content-Type': 'application/json' });
-      rs.end(JSON.stringify(out));
+      const send = () => { rs.writeHead(200, { 'Content-Type': 'application/json' }); rs.end(JSON.stringify(out)); };
+      // จำลองเซิร์ฟเวอร์ช้า: st.slow = { action: 'doc_assets', ms: 500 }
+      if (st.slow && st.slow.action === act) setTimeout(send, st.slow.ms); else send();
     });
   });
   return { st, server, listen: () => new Promise((r) => server.listen(0, '127.0.0.1', () => r('http://127.0.0.1:' + server.address().port + '/exec'))), close: () => new Promise((r) => server.close(r)), stamp };

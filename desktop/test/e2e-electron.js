@@ -16,6 +16,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 app.whenReady().then(async () => {
   const m = createMock(); const url = await m.listen();
   m.st.docAssets = await require('./fixtures/doc-assets').assets();
+  // ยี่ห้อสมมุติของ "โดรน" (งาน PR00001) ไว้เทียบราคา (0.10)
+  m.st.brands = [{ brand_id: 'B00001', item_code: '', item_name: 'โดรน', brand: 'ยี่ห้อสมมุติเอ', model: 'รุ่นทดสอบ', spec: '', unit: 'ลำ', price: 900, price_date: '2026-12-20', shop: 'ร้านทดสอบ', active: 'TRUE', source: 'กรอกเอง' }];
   // กิจกรรมสมมุติจากแผนงาน (0.9.0)
   m.st.projects = [{ project_id: 'TEST-A1', project_name: 'โครงการสมมุติหนึ่ง', activity_name: 'กิจกรรมสมมุติซื้อของ', fiscal_year: 2570, budget_amount: 50000, admin_group: 'วิชาการ', responsible_unit: 'งานทดสอบ', budget_source: 'เงินอุดหนุน', buy_month: '01/2570', rationale: 'เหตุผลสมมุติ', objectives: 'วัตถุประสงค์สมมุติ', owner_person_id: 'P1' }];
   Object.assign(m.st.procs.PR00001.proc, { reason: 'ใช้ในงานสอน', project_name: 'โครงการทดสอบ', admin_group: 'วิชาการ', budget_amount: 5000, tor_order_no: '12', budget_source: 'เงินบำรุง',
@@ -215,6 +217,24 @@ app.whenReady().then(async () => {
     await click('#act-save');
     for (let i = 0; i < 50 && m.st.procs.PR00002.proc.project_id !== 'TEST-A1'; i++) await wait(100);
     ok(m.st.procs.PR00002.proc.project_id === 'TEST-A1' && m.st.procs.PR00002.proc.activity_name === 'กิจกรรมสมมุติซื้อของ', 'บันทึกงานที่ผูกกิจกรรมถึงเซิร์ฟเวอร์');
+    // 0.10 ฐานยี่ห้อ: เมนูยี่ห้อและราคา / ของที่ต้องการ, ราคาอ้างอิงในรายการพัสดุของงาน
+    await click('#main-nav [data-view="brand"]');
+    await until("!document.getElementById('page-brand').hidden && document.getElementById('page-brand').textContent.includes('ยี่ห้อสมมุติเอ')", 'หน้ายี่ห้อและราคา');
+    ok(await js("!document.querySelector('#page-brand .banner.bad')"), 'เมนู "ยี่ห้อและราคา" แสดงยี่ห้อในฐาน');
+    await shot('brand-page');
+    await click('#main-nav [data-view="wish"]');
+    await until("!document.getElementById('page-wish').hidden && !!document.getElementById('page-wish').textContent.trim() && !document.querySelector('#page-wish .loading')", 'หน้าของที่ต้องการ');
+    ok(await js("!document.querySelector('#page-wish .banner.bad')"), 'เมนู "ของที่ต้องการ" เปิดได้');
+    await click('#main-nav [data-view="proc"]');
+    await until("!document.getElementById('page-proc').hidden", 'กลับงานจัดซื้อ');
+    await click('.p-card[data-id="PR00001"]'); await until("document.querySelector('.p-card.on') && document.querySelector('.p-card.on').dataset.id==='PR00001'", 'เปิด PR00001');
+    let seenRef = false;
+    for (const st of [1, 2]) {
+      await click('#ed-steps [data-step="' + st + '"]'); await wait(400);
+      if (await js("[...document.querySelectorAll('[data-brand-cmp]')].some((e) => e.textContent.includes('ยี่ห้อสมมุติเอ'))")) { seenRef = true; break; }
+    }
+    ok(seenRef, 'รายการพัสดุของงานแสดงราคาอ้างอิงจากฐานยี่ห้อ');
+    await shot('brand-in-job');
     // อัปเดต: ดาวน์โหลดเบื้องหลัง → เด้งถาม → ไว้ทีหลัง = แถบ "ติดตั้งตอนปิดโปรแกรม"
     win.webContents.send('update', { status: 'downloading', version: '9.9.9', percent: 40, current: '0.6.2' });
     await until("document.getElementById('upd-msg').textContent.includes('เบื้องหลัง')", 'แถบดาวน์โหลดเบื้องหลัง');

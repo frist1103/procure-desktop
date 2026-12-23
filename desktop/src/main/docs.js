@@ -15,6 +15,14 @@ const { GatewayError } = require('./gateway');
 const fileUrl = (p) => pathToFileURL(p).href;
 const nz = (v) => !(v === null || v === undefined || String(v).trim() === '');
 const ASSET_MAX_AGE = 6 * 3600e3;
+const TEMPLATE_WAIT_MS = 15000; // รอตรวจแม่แบบใหม่ได้นานสุดเท่านี้ก่อนออกเอกสาร (เซิร์ฟเวอร์ตอบปกติไม่กี่วินาที)
+const LATE = Symbol('late');
+/** เวลาไทย เช่น 22/12/2569 14:56 */
+function thStamp(ms) {
+  if (!ms) return 'ไม่ทราบวันที่';
+  const d = new Date(Number(ms) + 7 * 3600e3), z = (n) => String(n).padStart(2, '0');
+  return d.getUTCDate() + '/' + (d.getUTCMonth() + 1) + '/' + (d.getUTCFullYear() + 543) + ' ' + z(d.getUTCHours()) + ':' + z(d.getUTCMinutes());
+}
 const NO_ACTION_MSG = 'ประตูยังไม่มีคำสั่งดึงแม่แบบเอกสาร (doc_assets) — ต้องเพิ่มฝั่ง Apps Script ก่อน จึงจะออกเอกสารในโปรแกรมได้';
 
 class Docs {
@@ -25,6 +33,8 @@ class Docs {
     this.onJob = (opt && opt.onJob) || (() => {});
     this.jobs = new Map(); this.seq = 0;
     this.wordChain = Promise.resolve(); this.pdfChain = Promise.resolve(); this.refreshing = null;
+    this.appVersion = (opt && opt.appVersion) || '';
+    this.templateWait = (opt && opt.templateWait) || TEMPLATE_WAIT_MS;
   }
   get store() { return this.c.store; }
   root() { return (this.c.settings && this.c.settings.docRoot) || this.defaultRoot; }
@@ -132,6 +142,7 @@ class Docs {
     job.wordP = wordP.then((r) => {
       if (job.pdfJobs) { job.phase = 'word-ready'; job.note = 'ได้ไฟล์ Word แล้ว กำลังทำ PDF ต่อเบื้องหลัง'; }
       else { job.phase = 'done'; this.jobs.delete(key); }
+      if (job.assetsNote) job.note = (job.note ? job.note + ' · ' : '') + job.assetsNote;
       r.note = job.note; r.pdfPending = !!job.pdfJobs; r.jobId = job.id;
       this._emit(job);
       return r;
@@ -147,16 +158,37 @@ class Docs {
     return job.wordP;
   }
 
-  /** ใช้แม่แบบในเครื่องก่อน (แม้เก่า) ให้ออกได้ทันที แล้วค่อยดึงฉบับใหม่เบื้องหลังถ้าเก่าเกิน 6 ชม. */
-  async _assetsFast() {
+  /**
+   * แม่แบบก่อนออกเอกสาร: ออนไลน์ → ถามเซิร์ฟเวอร์ก่อนทุกครั้ง (ส่ง rev ที่มี เซิร์ฟเวอร์ส่งเฉพาะไฟล์ที่เปลี่ยน)
+   * ออฟไลน์หรือรอเกิน TEMPLATE_WAIT_MS → ใช้ของในเครื่อง (ดึงต่อเบื้องหลัง) และบอกบนการ์ดว่าใช้แม่แบบวันที่เท่าไร
+   * คืน { assets, note }
+   */
+  async _assetsForJob() {
     const a = this.assets();
-    if (a && a.templates.some((t) => t.b64)) {
-      if (Date.now() - (a.at || 0) >= ASSET_MAX_AGE && !this.refreshing) {
-        this.refreshing = this.refreshAssets().catch(() => {}).then(() => { this.refreshing = null; });
-      }
-      return a;
-    }
-    return this.ensureAssets(false);
+    const hasLocal = !!(a && a.templates.some((t) => t.b64));
+    if (!hasLocal) return { assets: await this.ensureAssets(false), note: '' };
+    const p = this.refreshing || (this.refreshing = this.refreshAssets().finally(() => { this.refreshing = null; }));
+    let timer;
+    const late = new Promise((res) => { timer = setTimeout(() => res(LATE), this.templateWait); });
+    try {
+      const r = await Promise.race([p, late]);
+      if (r !== LATE) return { assets: r, note: '' };
+      p.catch(() => {}); // ดึงต่อเบื้องหลัง ชุดถัดไปได้แม่แบบใหม่
+      return { assets: a, note: 'เซิร์ฟเวอร์ตอบช้า จึงใช้แม่แบบในเครื่อง (ดึงไว้ ' + thStamp(a.at) + ')' };
+    } catch (e) {
+      if (e && e.code === 'NO_DOC_ACTION') throw e;
+      return { assets: a, note: 'ตรวจแม่แบบใหม่ไม่ได้ (' + (e && e.offline ? 'ออฟไลน์' : 'ต่อเซิร์ฟเวอร์ไม่ได้') + ') จึงใช้แม่แบบในเครื่อง (ดึงไว้ ' + thStamp(a.at) + ')' };
+    } finally { clearTimeout(timer); }
+  }
+
+  /** หลังอัปเดตโปรแกรม: ดึงแม่แบบใหม่ 1 รอบเบื้องหลัง (เรียกหลังดึงข้อมูลสำเร็จ) */
+  afterSync() {
+    if (!this.store || !this.appVersion || this.refreshing) return;
+    if (this.store.get('doc_assets_app', '') === this.appVersion) return;
+    const store = this.store;
+    this.refreshing = this.refreshAssets()
+      .then(() => { if (this.store === store) { store.set('doc_assets_app', this.appVersion); store.save(); } }, () => {})
+      .finally(() => { this.refreshing = null; });
   }
 
   async _word(job) {
@@ -167,7 +199,8 @@ class Docs {
     if (bundle.proc.status === 'void') throw new GatewayError('FAILED', 'งานนี้ถูกยกเลิกแล้ว');
     const root = this.root();
     if (!root) throw new GatewayError('NO_ROOT', 'ยังไม่ได้ตั้งโฟลเดอร์เก็บเอกสาร');
-    let assets = await this._assetsFast();
+    const got = await this._assetsForJob();
+    let assets = got.assets; job.assetsNote = got.note;
     const data = engine.makeData(bundle, store.get('ref', {}), assets);
     const steps = (store.get('meta', {}) || {}).steps || [];
     let forms;
@@ -222,6 +255,7 @@ class Docs {
       this.log('PDF ' + job.label + ' — ' + (e.stack || e.message || e));
       job.note = 'ได้ไฟล์ Word แล้ว แต่ทำ PDF ไม่สำเร็จ — เปิดไฟล์ Word แล้วบันทึกเป็น PDF เองได้ (รายละเอียดอยู่ในไฟล์บันทึก ที่หน้าตั้งค่า)';
     }
+    if (job.assetsNote) job.note += ' · ' + job.assetsNote;
     job.result = this._result(job);
     job.phase = 'done';
     this.jobs.delete(job.key);

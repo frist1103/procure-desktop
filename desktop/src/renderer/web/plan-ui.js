@@ -109,6 +109,10 @@
           '</td><td class="num">' + money(r.budget_amount) + '</td><td class="num">' + money(r.used) + (r.jobs ? '<div class="muted small">' + r.jobs + ' งาน</div>' : '') + '</td><td class="num' + (left < 0 ? ' st-bad' : '') + '">' + money(left) + '</td><td>' + esc(mon(r.buy_month)) + '</td><td>' + esc(r.plan_status) + '</td></tr>';
       }).join('') : '<tr><td colspan="7" class="muted">ไม่พบกิจกรรม</td></tr>') + '</table></div>' +
       '<p class="muted small">ใช้แล้ว = ยอดของงานจัดซื้อที่เลือกกิจกรรมนี้ รวมงานร่าง ไม่รวมงานที่ยกเลิก</p></section>';
+    html += '<section class="card"><h3>ข้อมูลส่งกลับแผนงาน</h3><p class="small" style="margin:0 0 8px">งบ ใช้ไป คงเหลือ และงานจัดซื้อของแต่ละกิจกรรม เป็น Google Sheet ที่ระบบเขียนให้' + (d.exportAt ? ' · อัปเดตล่าสุด ' + esc(String(d.exportAt).substring(0, 16)) : '') + '</p>' +
+      (d.unlinked && d.unlinked.jobs ? '<p class="muted small" style="margin:0 0 8px">มี ' + d.unlinked.jobs + ' งาน รวม ' + money(d.unlinked.amount) + ' บาท ที่ยังไม่ได้เลือกกิจกรรม ยอดนี้จึงไม่รวมอยู่</p>' : '') +
+      '<div class="actions">' + (d.canImport ? '<button class="btn" data-a="export"' + (busy ? ' disabled' : '') + '>' + (busy === 'export' ? 'กำลังเขียนชีต…' : d.exportUrl ? 'อัปเดตชีตตอนนี้' : 'สร้างชีต') + '</button>' : '') + (d.exportUrl ? '<a class="btn" target="_blank" href="' + esc(d.exportUrl) + '">เปิดชีต</a>' : '') + '</div>' +
+      '<p class="muted small" style="margin:8px 0 0">ชีตเป็นส่วนตัวจนกว่าเจ้าของไฟล์จะแชร์เอง ให้แชร์แบบ "ผู้มีสิทธิ์อ่าน"' + (d.canSet ? ' · ระบบของแผนงานดึงทาง API ได้ด้วยกุญแจที่มีสิทธิ์ "งบที่ใช้และงานจัดซื้อรายกิจกรรม"' : '') + '</p></section>';
     if (d.logs.length) html += '<p class="muted small">นำเข้าล่าสุด: ' + d.logs.slice(0, 3).map(function (l) { return esc(String(l.at).substring(0, 16) + ' · ' + l.source + ' · ' + l.rows + ' กิจกรรม'); }).join('<br>') + '</p>';
     var a = document.activeElement, keep = a && a.id === 'pl-q' ? a.selectionStart : -1, sc = root().scrollTop, inner = root().querySelector('#pl-preview .pl-scroll'), it = inner ? inner.scrollTop : 0;
     root().innerHTML = html; root().scrollTop = sc;
@@ -141,6 +145,7 @@
       else if (a === 'save') save();
       else if (a === 'reject') reject();
       else if (a === 'close') { PV = null; draw(); }
+      else if (a === 'export') work('export', run('apiPlanExport')).then(function (r) { say('เขียนชีตแล้ว: ' + r.activities + ' กิจกรรม ' + r.jobs + ' งาน'); return load(); }).catch(function () { /* แสดงข้อความแล้ว */ });
       else if (a === 'seturl') { var u = $('pl-url').value.trim(); work('seturl', run('apiPlanSetSheet', u)).then(function (r) { OV.sheetUrl = r.url; say(r.url ? 'เปิดชีต “' + r.name + '” ได้ บันทึกลิงก์แล้ว' : 'เอาลิงก์ออกแล้ว'); }).catch(function () { /* แสดงข้อความแล้ว */ }); }
     });
     el.addEventListener('change', function (e) {
