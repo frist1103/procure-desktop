@@ -123,13 +123,25 @@ function signatures(data, keysByForm) {
   return out;
 }
 
+/**
+ * รูปแบบรายการในใบสั่งซื้อ: 'split' = แยกทีละรายการ (ค่าเริ่มต้น) · 'lot' = ซื้อเป็นชุดเดียว (ผู้ใช้ติ๊กเอง)
+ * 'set' คือค่าที่รุ่นก่อน 0.15 ใส่ให้เองทุกงาน แยกไม่ออกว่าใครเลือก: งานที่มีใบสั่งซื้อแล้วคงเป็นชุดเดียว งานที่ยังไม่มีให้แยกทีละรายการ
+ */
+function itemMode(proc, docs) {
+  const m = String((proc && proc.item_mode) || '').trim();
+  if (m === 'split' || m === 'lot') return m;
+  const ordered = /^(ordered|inspected|issued|void)$/.test(proc && proc.status) || !!(docs && (docs.F10 || docs.F12));
+  return m && ordered ? 'lot' : 'split';
+}
+
 /** รวมข้อมูลจากในเครื่องให้เป็นรูปแบบที่ buildDocContext ต้องการ */
-function makeData(bundle, ref, assets) {
+function makeData(bundle, ref, assets, docs) {
   const people = {};
   (assets.people || []).forEach(p => { people[p.person_id] = p; });
   const signers = {};
   (assets.signers || []).forEach(s => { signers[s.sign_key] = s; });
-  const proc = bundle.proc || {};
+  const proc = Object.assign({}, bundle.proc);
+  proc.item_mode = itemMode(proc, Object.assign({}, bundle.docs, docs));
   const vendor = ((ref && ref.vendors) || []).find(v => v.vendor_id === proc.vendor_id) || {};
   return {
     proc, items: bundle.items || [], specs: bundle.specs || [], committees: bundle.committees || [],
@@ -180,4 +192,4 @@ async function generate(data, templates, opt) {
 /** ผู้กำหนด TOR / ผู้ตรวจรับ ครบทุกที่นั่งไหม (กติกาเดียวกับเว็บ อยู่ใน gas/DocContext.js) */
 function committeeComplete(kind, rows) { return core().committeeComplete(kind, rows); }
 
-module.exports = { generate, makeData, prefix, safeName, STEP_FOLDERS, COMBINED_FOLDER, PREV_FOLDER, core, committeeComplete, procFolder, keepPrev, freeName, signatures };
+module.exports = { generate, makeData, prefix, safeName, STEP_FOLDERS, COMBINED_FOLDER, PREV_FOLDER, core, committeeComplete, procFolder, keepPrev, freeName, signatures, itemMode, saveKeepPrev };

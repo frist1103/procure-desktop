@@ -23,7 +23,7 @@ app.whenReady().then(async () => {
     ok(P().proc.tor_order_no === '123' && await js("document.getElementById('f-tor_order_no').value==='123'"), 'บันทึกช้า ได้ค่าล่าสุดครบ (' + P().proc.tor_order_no + ')'); st.slow = null;
   });
   await step('กรรมการ', async () => {
-    await click('[data-top=tor]'); const roles = () => js("[...document.querySelectorAll('[data-tp=tor] .role')].map(e=>e.textContent.replace('*','')).join('|')");
+    await click('[data-top=tor]'); const roles = () => js("[...document.querySelectorAll('[data-tp=tor] .role')].map(e=>e.firstChild.textContent.replace('*','')).join('|')");
     await click('[data-cmadd=TOR]'); ok(await roles() === '1. ประธานกรรมการ|2. กรรมการ|3. กรรมการ|4. กรรมการและเลขานุการ', 'เพิ่มกรรมการเป็น 4 คน'); await shot('cm4'); await click('[data-cmrm=TOR]'); await click('[data-cmset=TOR][data-n="1"]'); ok(await roles() === '1. ผู้กำหนด TOR', 'ใช้คนเดียว'); await pick('input[data-cm=TOR]', 'วิชัย'); await wait(1300);
     ok(P().committees.filter((c) => c.kind === 'TOR').length === 1, 'บันทึกผู้กำหนด TOR คนเดียว');
     await click('[data-cmset=TOR][data-n="3"]'); await click('[data-act=lastcm]'); await wait(500); ok(await js("[...document.querySelectorAll('input[data-cm=TOR]')].every(e=>e.value)"), 'ใช้ชุดเดียวกับงานก่อน เติมครบ 3 คน');

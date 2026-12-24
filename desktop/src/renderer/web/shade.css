@@ -1,0 +1,27 @@
+/* shade.css — เงาเทานุ่มตรงรอยต่อของพื้นที่ที่ติดกัน (โหลดหลังสุด) เส้นกั้นเดิมอยู่ครบ
+ * ใส่เฉพาะรอยต่อของแผง แถบ และหัวข้อ ไม่ใส่ทุกแถวของตาราง · ช่องกรอกไม่เปลี่ยน
+ * เป็นแถบไล่สีนิ่ง ไม่ใช่เงาเบลอ เพราะหน้าจอวาดด้วยซีพียู · อยากเข้มหรืออ่อนแก้สองค่านี้ */
+:root {
+  --sh-a:rgba(38,46,56,.15); --sh-b:rgba(38,46,56,.05);
+  --sh-n:rgba(38,46,56,0);
+}
+.shell-top::after, .jh::after, .tabs2::after, #ed-head::after, .lh::after, .nw-go::before, .actbar::before, .stat::before, #proc-list table.jobs th::after, .jobs th::after {
+  content:''; position:absolute; left:0; right:0; height:10px; pointer-events:none; z-index:4;
+}
+.jh, .tabs2, .lh, body.in-main .stat:not([hidden]) { position:relative; }
+/* แถบบน หัวงาน แท็บ หัวขั้น: เงาทอดลง */
+.shell-top::after, .jh::after, .tabs2::after, #ed-head::after, .lh::after, .jobs th::after { top:100%; background:linear-gradient(to bottom, var(--sh-a), var(--sh-b) 45%, var(--sh-n)); }
+.jobs th::after { height:6px; opacity:.6; }
+.jh::after { z-index:6; }
+/* หัวขั้นลอยอยู่บนเนื้อหา: เงาขึ้นเมื่อเลื่อนลงแล้วเท่านั้น ไม่ให้ซ้อนกับเส้นแถวแรก */
+#ed-head::after { opacity:0; animation:shin linear both; animation-timeline:scroll(nearest); animation-range:0 20px; }
+@keyframes shin { from { opacity:0; } to { opacity:1; } }
+/* แถบล่าง: เงาทอดขึ้น */
+.nw-go::before, .actbar::before, .stat::before { bottom:100%; background:linear-gradient(to top, var(--sh-a), var(--sh-b) 45%, var(--sh-n)); }
+.stat::before { z-index:6; } .nw-go::before { left:-30px; right:-30px; }
+/* แผงซ้ายและขวา: พื้นที่ทำงานตรงกลางเหมือนวางอยู่เหนือแผงข้าง */
+.lf, .nw-l { background-image:linear-gradient(to left, var(--sh-a), var(--sh-b) 45%, var(--sh-n)); background-size:12px 100%; background-position:100% 0; background-repeat:no-repeat; }
+.rt { background-image:linear-gradient(to right, var(--sh-a), var(--sh-b) 45%, var(--sh-n)); background-size:12px 100%; background-repeat:no-repeat; }
+.ct-f { background-image:linear-gradient(to bottom, var(--sh-a), var(--sh-b) 45%, var(--sh-n)); background-size:100% 10px; background-repeat:no-repeat; }
+/* กล่องที่วางบนพื้นสีเดียวกัน */
+.cm-use, .rb .vcard, #wish-form, .cat-in .ct, .auth { box-shadow:0 1px 4px var(--sh-a); }

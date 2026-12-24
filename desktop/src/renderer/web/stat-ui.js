@@ -43,7 +43,7 @@
     if (box.__h !== h) { var top = box.scrollTop; box.__h = h; box.innerHTML = h; box.scrollTop = top; }
   }
   function show() {
-    open = true; var el = $('stat-log'); el.hidden = false; $('stat-b').setAttribute('aria-expanded', 'true');
+    open = true; var el = $('stat-log'); el.hidden = false; window.FX.enter(el); $('stat-b').setAttribute('aria-expanded', 'true');
     el.innerHTML = '<div class="lh"><h3>บันทึกการทำงานของโปรแกรม</h3><button type="button" class="sbtn" id="stat-copy">คัดลอกบันทึก</button><button type="button" class="sbtn" id="stat-x">ปิด</button></div><div id="stat-list" class="ll"></div>';
     $('stat-x').onclick = close; $('stat-copy').onclick = copy;
     window.api.activityList().then(function (r) { if (r.ok) { LOG = r.data; draw(); } }); draw(); $('stat-x').focus();

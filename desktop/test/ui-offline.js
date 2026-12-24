@@ -41,7 +41,7 @@ app.whenReady().then(async () => {
       K.st.offline = true;
       const t0 = Date.now(); await click('#p-new'); console.log('MS งานใหม่', Date.now() - t0);
       await K.take('กระดาษ'); await type('[data-ik="qty"]', '100'); await type('[data-ik="unit_price"]', '115'); await pick('#f-plan', 'วัสดุ');
-      await click('#nw-make'); await until(act, 'แฟ้มงาน');
+      await type('#f-subject', 'กระดาษถ่ายเอกสาร'); await click('#nw-make'); await until(act, 'แฟ้มงาน');
       for (let i = 0; i < 3; i++) await pick(`input[data-cm="TOR"][data-i="${i}"]`, ['สมหญิง', 'วิชัย', 'มาลี'][i]);
       await click('[data-act=nextrow]'); await type('#f-tor_order_no', '112'); await click('[data-act=nextrow]');
       await type('[data-sp="spec"]', 'ขนาด A4 ความหนา 80 แกรม'); await wait(300); await click('[data-act=nextrow]'); await wait(250);

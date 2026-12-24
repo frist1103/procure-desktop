@@ -56,7 +56,7 @@ A.refresh = () => loadRef().catch(() => {}); // หลังนำเข้า�
 // ---------- สลับหน้า: หน้าที่ออกไปยังอยู่ครบ (ที่เลื่อนไว้ ที่พิมพ์ค้างไว้) กลับมาเห็นทันที ----------
 let view = 'proc'; const PAGES = ['proc', 'doc', 'wish', 'reg'];
 function setView(v) {
-  view = v; settingsOpen = false; layout();
+  const moved = v !== view || settingsOpen; view = v; settingsOpen = false; layout(); if (moved) { const p = $('page-' + v); window.FX.enter(v === 'proc' || v === 'doc' ? [...p.querySelectorAll('#ed-mid, #nw-r, .p-head')].find((x) => x.offsetParent) : p); } // ตารางยาวไม่ขยับทั้งแผ่น (กินแรม)
   if (v === 'doc') window.DocUI.show(); else if (v === 'wish') window.BrandUI.show('wish'); else if (v === 'reg') window.RegUI.show(); else if (procShown) window.ProcUI.refresh();
 }
 function layout() {
@@ -102,7 +102,7 @@ function render(s) {
   A.caps = { log: local(), addVendor: local(), addDept: local() };
   const ro = !!s.readOnly && s.screen === 'main'; if (A.S.readOnly !== ro) { A.S.readOnly = ro; if (procShown) window.ProcUI.relock(); }
   layout();
-  $('envbar').classList.toggle('hidden', s.settings.env !== 'test');
+  $('envbar').classList.toggle('hidden', s.settings.env !== 'test'); window.FX.set(s.settings.fx !== false);
   $('who').textContent = s.user ? (s.user.display_name || s.user.username) : '';
   $('warn').textContent = s.warning || ''; $('warn').classList.toggle('hidden', !s.warning);
   drawSaved(); drawNet(); drawRecover();
@@ -149,9 +149,10 @@ $('mig-btn').onclick = () => { openSettings(); $('adm').open = true; setTimeout(
 function openSettings() {
   settingsOpen = true;
   $('s-url').value = S.settings.gatewayUrl || ''; $('s-device').value = S.settings.deviceName || ''; $('s-clear').checked = !!S.settings.clearOnLogout; $('bk-msg').textContent = '';
-  layout();
+  $('s-fx').checked = S.settings.fx !== false; layout(); window.FX.enter($('v-setup'));
   if (S.screen === 'main') { showDocInfo(); showMainInfo(); }
 }
+$('s-fx').onchange = async () => { const v = $('s-fx').checked; window.FX.set(v); S.settings.fx = v; await run('saveSettings', { fx: v }); };
 $('btn-settings').onclick = () => { if (settingsOpen) { settingsOpen = false; layout(); } else openSettings(); };
 const escLocal = (t) => String(t === undefined || t === null ? '' : t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 function thTimeLocal(iso) { const d = new Date(iso); return isNaN(d) ? String(iso || '') : d.toLocaleString('th-TH', { dateStyle: 'medium', timeStyle: 'short' }); }
@@ -294,7 +295,7 @@ run('updateState').then(renderUpdate).catch(() => {});
 const Notes = (() => {
   const working = {}; const cards = {}; // id → { el, job, timer, hover, open }
   const esc = A.esc;
-  const STEP = { 1: 'ขั้นที่ 1', 2: 'ขั้นที่ 2', 3: 'ขั้นที่ 3', 4: 'ขั้นที่ 4', 5: 'ขั้นที่ 5', all: 'รวมเล่มทั้งชุด' };
+  const STEP = { 1: 'ขั้นที่ 1', 2: 'ขั้นที่ 2', 3: 'ขั้นที่ 3', 4: 'ขั้นที่ 4', 5: 'ขั้นที่ 5', all: 'รวมเล่มทั้งชุด', shop: 'ใบรายการไปซื้อ' };
   /** ข้อความของระบบเครื่อง → บอกว่าต้องทำอะไร */
   function plainErr(m) {
     m = String(m || '');
@@ -327,7 +328,7 @@ const Notes = (() => {
       '<div class="na">' +
       (hasFiles ? '<button class="sbtn primary" data-a="files">' + (c.open ? 'ซ่อนรายการ' : 'ดูไฟล์') + '</button>' : '') +
       (j.folderUrl ? '<button class="sbtn" data-a="folder">เปิดโฟลเดอร์</button>' : '') +
-      (j.phase === 'done' && hasFiles && !local() ? '<button class="sbtn" data-a="up"' + (c.uploading ? ' disabled' : '') + '>' + (c.uploading ? 'กำลังส่ง…' : 'ส่งขึ้น Drive') + '</button>' : '') +
+      (j.phase === 'done' && hasFiles && j.which !== 'shop' && !local() ? '<button class="sbtn" data-a="up"' + (c.uploading ? ' disabled' : '') + '>' + (c.uploading ? 'กำลังส่ง…' : 'ส่งขึ้น Drive') + '</button>' : '') +
       '<button class="sbtn" data-a="go">ไปที่งาน</button></div>';
   }
   function arm(c) {
@@ -342,7 +343,7 @@ const Notes = (() => {
     if (a === 'files') { c.open = !c.open; draw(c); return arm(c); }
     if (a === 'folder') return window.open(j.folderUrl, '_blank');
     if (a === 'go') {
-      setView('proc'); window.ProcUI.openJob(j.procId, j.which === 'all' ? 0 : Number(j.which)); return remove(j.id);
+      setView('proc'); window.ProcUI.openJob(j.procId, j.which === 'shop' ? undefined : j.which === 'all' ? 0 : Number(j.which)); return remove(j.id);
     }
     if (a === 'up' && !c.uploading) {
       c.uploading = true; c.upMsg = ''; draw(c); arm(c);

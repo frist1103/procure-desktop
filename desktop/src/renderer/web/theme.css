@@ -1,0 +1,17 @@
+/* theme.css — สีทั้งโปรแกรมอยู่ที่นี่ที่เดียว (โหลดก่อนไฟล์อื่น)
+ * หลัก: ฟ้า = สิ่งที่กดได้และตำแหน่งที่อยู่ · เขียว ส้ม แดง = บอกสถานะเท่านั้น · ไม่ไล่สี ไม่เบลอ (หน้าจอวาดด้วยซีพียู) */
+:root {
+  /* การกระทำ */
+  --blue:#1369b8; --blue-d:#0d4f8e; --blue-s:#edf6fd; --blue-b:#9cc8ec; --sel:#dceefb; --focus:#7db9ea;
+  /* พื้นและเส้น */
+  --side:#f4f8fc; --side2:#f9fbfd; --hov:#e6f1fa; --hov2:#f3f8fd; --ln:#d9e4ee; --bd2:#e4ebf2; --bd:#cbd8e4; --bdi:#a9bacb; --bdb:#9cc8ec; --off:#d5dfe9;
+  /* ตัวอักษร */
+  --ink:#16263a; --ink2:#3f5166; --mut:#56687c; --mut2:#8b9cae;
+  /* สถานะ */
+  --grn:#1f7a4d; --grn-s:#e6f4ec; --red:#b8261b; --red-s:#fdeeec; --red-b:#ec9d95; --amb:#8a5200; --amb-s:#fff7e0; --amb-b:#e0a82e;
+  /* แถบบนและขั้นที่กำลังทำ */
+  --top:#fff; --top-ink:var(--ink); --top-nav:var(--ink2); --top-on:var(--blue); --top-hov:var(--hov2); --top-ln:var(--ln); --top-ok:var(--grn);
+  --cur:var(--sel); --cur-ink:var(--blue-d); --cur-sub:var(--ink2);
+  /* ชื่อเดิมที่ไฟล์จากเว็บใช้ */
+  --bg:#fff; --card:#fff; --muted:var(--mut); --line:var(--bd2); --brand:var(--blue); --brand-soft:var(--blue-s); --ok:var(--grn); --warn:var(--amb); --bad:var(--red); --radius:10px;
+}

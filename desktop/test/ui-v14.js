@@ -35,8 +35,8 @@ app.whenReady().then(async () => {
     // งานต้นแบบ: ข้อความมา กรรมการไม่มา
     K.st.procs.PR00004.specs = [{ section: 'spec', line_no: 1, text: 'คุณลักษณะจากงานเก่า' }]; K.st.procs.PR00004.committees = [1, 2, 3].map((n) => ({ kind: 'TOR', seq: n, person_id: 'P' + n, role_label: 'กรรมการ' })); K.st.procs.PR00004.proc.delivery_days = '45'; K.st.procs.PR00004.proc.updated_at = '2026-12-24 08:00:00';
     await js("window.api.sync({full:true})"); await wait(300);
-    await pick('#nw-like', 'กีฬา'); ok(/กรรมการ.*ไม่คัดลอก/.test(await js("document.querySelector('.like').parentNode.innerText.replace(/\\n/g,' ')")), 'บอกว่ากรรมการไม่คัดลอก'); await shot('new-like');
-    await click('#nw-make'); await until("!!document.getElementById('ed-h')", 'แฟ้มงาน'); await wait(300);
+    await pick('#nw-like', 'กีฬา'); ok(/กรรมการ.*ต้องเลือกใหม่/.test(await js("document.querySelector('.like').parentNode.innerText.replace(/\\n/g,' ')")), 'บอกว่ากรรมการไม่คัดลอก'); await shot('new-like');
+    await type('#f-subject', 'วัสดุสำนักงานค่ายวิชาการ'); await click('#nw-make'); await until("!!document.getElementById('ed-h')", 'แฟ้มงาน'); await wait(300);
     const id = await js("document.querySelector('#ed-h')&&Object.keys(1)&&window.ProcUI.jobs()[0].proc_id"); const d = K.st.procs[id];
     ok(d.specs.some((s) => /งานเก่า/.test(s.text)) && String(d.proc.delivery_days) === '45' && !d.committees.length, 'ต้นแบบ: ข้อความ TOR กับเงื่อนไขมา กรรมการว่าง');
     ok(!d.proc.requester_id, 'ยังไม่ตั้งผู้เบิกจากเจ้าของกิจกรรม');
@@ -59,7 +59,7 @@ app.whenReady().then(async () => {
     await click('#stat-b'); await wait(300); ok(/กำลังทำ/.test(await T('#stat-log')) && /สร้างงาน/.test(await T('#stat-log')), 'กดดูบันทึกการทำงาน'); await shot('log'); await click('#stat-copy'); await wait(400); const cb = String(await require('electron').clipboard.readText()); ok(/รุ่น \d+\.\d+/.test(cb) && /ทำ Word/.test(cb) && /แรม/.test(cb), 'คัดลอกบันทึกได้: ' + cb.split('\n')[2]); await click('#stat-x');
     await top('what'); await type('#f-subject', 'กระดาษและอุปกรณ์สำนักงานค่ายวิชาการ'); await wait(1300);
     ok(await js(act + ".textContent.includes('ทำเอกสารขั้นนี้ใหม่')") && /ก่อนแก้ข้อมูล/.test(await T('#ed-rt')), 'บอกว่าเอกสารเก่ากว่าข้อมูล'); await shot('job-stale');
-    await click('#act-main'); await until(act + ".textContent.includes('ไปขั้นขอซื้อ')", 'ทำใหม่ได้แม้ PDF เก่ายังไม่เสร็จ'); hold.open(); hold = null; await until("document.querySelectorAll('#ed-rt a.btn').length>=6", 'PDF ครบ', 9000);
+    await click('#act-main'); await until(act + ".textContent.includes('ไปขั้นขอซื้อ')", 'ทำใหม่ได้แม้ PDF เก่ายังไม่เสร็จ'); hold.open(); hold = null; await until("document.querySelectorAll('#ed-rt .doc-row a.btn').length>=6", 'PDF ครบ', 9000);
     const f1 = await js("decodeURIComponent(document.querySelector('#ed-rt a.btn').href)"); ok(/ค่ายวิชาการ/.test(f1), 'ลิงก์ชี้ไปที่ฉบับใหม่ในโฟลเดอร์ชื่อใหม่'); ok(!/ก่อนแก้ข้อมูล/.test(await T('#ed-rt')), 'คำเตือนหายไปหลังทำใหม่');
     await top('what'); await js("document.getElementById('ed-mid').scrollTop=0"); await shot('job-items'); ok(await js("document.getElementById('ed-hh').getBoundingClientRect().top<200"), 'เห็นว่าอยู่ขั้นไหนตลอด'); await click('[data-top=what]');
     // หน้าเอกสาร

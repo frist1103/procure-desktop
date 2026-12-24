@@ -5,6 +5,7 @@
  * บันทึกตอนเน็ตหลุด → เก็บในคิวรอส่ง (outbox) แล้วส่งเองเมื่อกลับมาออนไลน์ (ยืนยันขั้น = "รอออกเลข")
  */
 const { GatewayError } = require('./gateway');
+const { itemMode } = require('./docgen/engine');
 
 const STAFF = ['officer', 'head', 'admin'];
 const r2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
@@ -129,7 +130,7 @@ class ProcApi {
   get(id, opt) {
     const d = this.store.getProc(this.realId(id));
     if (!d) throw new GatewayError('NOT_FOUND', 'ไม่พบงานรหัส ' + id + ' ในเครื่อง — กด "ดึงข้อมูล" แล้วลองใหม่');
-    const p = d.proc;
+    const p = Object.assign({}, d.proc);
     const vendor = p.vendor_id ? (this.ref().vendors || []).find((v) => v.vendor_id === p.vendor_id) || null : null;
     const out = { proc: p, items: d.items || [], specs: d.specs || [], committees: d.committees || [], quotes: d.quotes || [], vendor,
       docs: Object.assign({}, d.docs || {}), canEdit: this.canEdit(p.status), canVoid: (this.has('head') || this.has('admin')) && p.status !== 'void',
@@ -142,6 +143,7 @@ class ProcApi {
       Object.keys(st).forEach((k) => { if (out.docs[k]) out.docs[k] = Object.assign({}, out.docs[k], { stale: st[k] }); });
       Object.keys(out.docs).forEach((k) => { if (out.docs[k].keys) { out.docs[k] = Object.assign({}, out.docs[k]); delete out.docs[k].keys; } });
     }
+    p.item_mode = itemMode(p, out.docs);
     if (opt.log !== false) out.log = this.local() ? this.c.local.host.ctx.procLogOf_(p.proc_id) : [];
     if (opt.hist) out.hist = this.priceHistory();
     if (opt.meta) out.meta = this.store.get('meta', null);

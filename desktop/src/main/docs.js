@@ -10,6 +10,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { pathToFileURL, fileURLToPath } = require('url');
 const engine = require('./docgen/engine');
+const shopping = require('./docgen/shopping');
 const pdf = require('./docgen/pdf');
 const { GatewayError } = require('./gateway');
 const { Activity } = require('./activity');
@@ -132,14 +133,22 @@ class Docs {
     return out;
   }
 
+  _data(bundle, assets, local) { return engine.makeData(bundle, this.store.get('ref', {}), assets, local); }
+  /** ข้อมูลของใบรายการไปซื้อ (เอกสารภายใน ที่เดียวที่มียี่ห้อ) */
+  _shopData(bundle, assets, local) {
+    const ref = this.store.get('ref', {}) || {}, b = this.store.get('brand_all', null) || {};
+    return shopping.content(this._data(bundle, assets, local), { projects: ref.projects || [], wishes: b.wishes || [] });
+  }
+
   /** แบบไหนที่ข้อมูลตอนนี้ไม่ตรงกับฉบับที่ทำไว้: { F01: true/false } — ไม่มีชื่อแบบ = ไม่รู้ (ทำไว้ด้วยรุ่นก่อน 0.14 หรือทำบนเว็บ) */
   staleForms(procId) {
     const local = this.localDocs(procId), a = this.assets(), bundle = this.store && this.store.getProc(procId), keys = {}, out = {};
     if (!local || !a || !bundle) return out;
     Object.keys(local).forEach((f) => { if (local[f] && local[f].keys && local[f].sig) keys[f] = local[f].keys; });
+    if (local.SHOP && local.SHOP.sig) try { out.SHOP = shopping.sig(this._shopData(bundle, a, local)) !== local.SHOP.sig; } catch (e) { /* เทียบไม่ได้ = ไม่รู้ */ }
     if (!Object.keys(keys).length) return out;
     try {
-      const now = engine.signatures(engine.makeData(bundle, this.store.get('ref', {}), a), keys);
+      const now = engine.signatures(this._data(bundle, a, local), keys);
       Object.keys(now).forEach((f) => { out[f] = now[f] !== local[f].sig; });
     } catch (e) { /* เทียบไม่ได้ = ไม่รู้ */ }
     return out;
@@ -232,7 +241,7 @@ class Docs {
 
   async _word(job) {
     const steps = ((job.store && job.store.get('meta', {})) || {}).steps || [], st = steps.find((x) => Number(x.step) === Number(job.which));
-    job.name = (job.which === 'all' ? 'รวมเล่มทั้งชุด' : 'เอกสาร' + (st ? st.name : 'ขั้น ' + job.which)) + ' “' + job.title + '”';
+    job.name = (job.which === 'shop' ? shopping.TITLE : job.which === 'all' ? 'รวมเล่มทั้งชุด' : 'เอกสาร' + (st ? st.name : 'ขั้น ' + job.which)) + ' “' + job.title + '”';
     return this.act.run('word', 'ทำ Word: ' + job.name, (a) => this._word2(job, a), { long: true, done: (r) => 'ได้ ' + (r.files.length + (r.combined ? 1 : 0)) + ' ไฟล์' + (job.renamed ? ' · ไฟล์เดิมเปิดค้างอยู่ จึงใช้ชื่อใหม่' : '') });
   }
   async _word2(job, a) {
@@ -243,10 +252,11 @@ class Docs {
     if (bundle.proc.status === 'void') throw new GatewayError('FAILED', 'งานนี้ถูกยกเลิกแล้ว');
     const root = this.root();
     if (!root) throw new GatewayError('NO_ROOT', 'ยังไม่ได้ตั้งโฟลเดอร์เก็บเอกสาร');
+    if (job.which === 'shop') return this._shop(job, bundle, root);
     a.step('ตรวจแม่แบบ');
     const got = await this._assetsForJob();
     let assets = got.assets; job.assetsNote = got.note;
-    const data = engine.makeData(bundle, store.get('ref', {}), assets);
+    const before = this.localDocs(job.realId) || {}, data = this._data(bundle, assets, before);
     const steps = (store.get('meta', {}) || {}).steps || [];
     let forms;
     if (job.which === 'all') {
@@ -267,8 +277,25 @@ class Docs {
     const lack = forms.filter((f) => !templates.some((t) => t.form_key === f));
     if (lack.length) throw new GatewayError('FAILED', 'ยังไม่มีแม่แบบ ' + lack.join(', ') + ' ในเครื่อง — ต่อเน็ตแล้วลองใหม่');
     const env = assets.env || this.c.settings.env || '';
-    const before = this.localDocs(job.realId) || {};
     const r = await engine.generate(data, templates, { root, env, forms, combined: job.which === 'all', known: before._folder || '', onFile: (n, all) => a.step('ทำ Word ' + n + ' จาก ' + all + ' แบบ') });
+    job.label = data.proc.proc_no || data.proc.proc_id;
+    return this._filed(job, r, before);
+  }
+
+  /** ใบรายการไปซื้อ: ไม่ใช้แม่แบบ ไม่ปนกับ 12 แบบ เก็บในโฟลเดอร์ "ใช้ภายใน" ของงาน */
+  async _shop(job, bundle, root) {
+    let assets; try { assets = (await this._assetsForJob()).assets; } catch (e) { /* ยังไม่เคยดึงแม่แบบ: ทำได้ ขาดแค่ชื่อผู้ต้องการ */ } assets = assets || this.assets() || {};
+    const before = this.localDocs(job.realId) || {}, c = this._shopData(bundle, assets, before);
+    if (!c.items.length) throw new GatewayError('FAILED', 'ยังไม่มีรายการพัสดุ');
+    const env = assets.env || this.c.settings.env || '', folder = engine.procFolder(root, bundle.proc, env, before._folder || '');
+    const name = engine.prefix(bundle.proc, env) + ' ' + shopping.TITLE + '.docx';
+    const file = engine.saveKeepPrev(path.join(folder, shopping.FOLDER), name, await shopping.build(c, this.c.nowStamp()));
+    job.forms = [shopping.KEY]; job.label = bundle.proc.proc_no || bundle.proc.proc_id;
+    return this._filed(job, { folder, style: '', combined: null, files: [{ form_key: shopping.KEY, name: path.basename(file), path: file, renamed: path.basename(file) !== name, missing: [], sig: shopping.sig(c) }] }, before);
+  }
+
+  /** ได้ไฟล์ Word แล้ว: เก็บฉบับก่อน จดว่าทำอะไรไว้ และเตรียมสำเนาไว้ทำ PDF */
+  _filed(job, r, before) {
     // ฉบับก่อนของแบบเดียวกันที่ใช้ชื่ออื่น (ตอนยังเป็นร่าง หรือชื่อสำรองตอนไฟล์เปิดค้าง) และ PDF ของฉบับก่อน เก็บเข้า "ฉบับก่อนหน้า" ไม่ให้ปนกับฉบับใหม่
     r.files.forEach((f) => {
       const o = (this._sameFolder(before, r.folder) || {})[f.form_key], pdfs = [f.path.replace(/\.docx$/i, '.pdf'), path.join(path.dirname(f.path), baseName(f.name) + '.pdf')];
@@ -278,7 +305,7 @@ class Docs {
     });
     if (r.combined) engine.keepPrev(r.combined.path.replace(/\.docx$/i, '.pdf'));
     job.renamed = r.files.some((f) => f.renamed) || !!(r.combined && r.combined.renamed);
-    job.r = r; job.label = data.proc.proc_no || data.proc.proc_id;
+    job.r = r;
 
     const at = this.c.nowStamp(), by = 'app:' + ((this.c.state.user && this.c.state.user.username) || '');
     const docs = {};
@@ -473,7 +500,7 @@ class Docs {
         if (local._folder && fs.existsSync(dir)) fs.readdirSync(dir).filter((n) => /ชุดรวม\.(pdf|docx)$/i.test(n)).forEach((n) => list.push({ form_key: 'ALL', file: path.join(dir, n) }));
         return;
       }
-      const d = local[k]; if (!d || !d.path) return;
+      const d = local[k]; if (!d || !d.path || k === shopping.KEY) return; // ใบรายการไปซื้อเป็นเอกสารภายใน ไม่ส่งออกจากเครื่อง
       const pdfPath = d.pdf_url ? fileURLToPath(d.pdf_url) : '';
       list.push({ form_key: k, file: pdfPath && fs.existsSync(pdfPath) ? pdfPath : d.path });
     });

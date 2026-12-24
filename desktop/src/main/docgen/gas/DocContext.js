@@ -157,7 +157,8 @@ function buildDocContext(data) {
   ctx.q_agreed = formatMoney(ctxNum_(q1.agreed_price) || total);
 
   // ---------- รายการ: "แยกรายการ" (split) หรือ "รวมเป็นชุด" (set) สำหรับใบสั่งซื้อ/ใบเบิก
-  var setMode = ctxStr_(P.item_mode) !== 'split';
+  // ค่าว่าง = แยกทีละรายการ (ค่าเริ่มต้นตั้งแต่โปรแกรม 0.15) · 'lot' = ผู้ใช้ติ๊ก "ซื้อเป็นชุดเดียว" · 'set' = ค่าของรุ่นก่อน ยังเป็นชุดเดียว
+  var mode = ctxStr_(P.item_mode), setMode = mode !== '' && mode !== 'split';
   var lines = items.map(function (it, i) {
     var amt = ctxNum_(it.amount) || ctxNum_(it.qty) * ctxNum_(it.unit_price);
     var up = ctxNum_(it.unit_price), sp = ctxNum_(it.std_price) || up;

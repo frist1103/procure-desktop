@@ -35,15 +35,18 @@
       .sort(function (a, b) { return norm(a.r.unit) === norm(b.r.unit) ? num(a.r.price) - num(b.r.price) : norm(a.r.unit) < norm(b.r.unit) ? -1 : 1; });
   }
   function brandNames(row, selfId) { var s = {}, out = []; refs(row, selfId).forEach(function (x) { var k = norm(x.r.brand); if (!s[k]) { s[k] = 1; out.push(x.r.brand); } }); return out; }
-  function cmpHtml(row, i, selfId, canEdit) {
-    if (!D) return '';
-    var list = refs(row, selfId).slice(0, 8), known = D.brands.some(function (r) { return !off(r) && sameItem(r, row) && norm(r.brand) === norm(row.brand) && norm(r.model) === norm(row.model) && num(r.price) === num(row.unit_price) && norm(r.unit) === norm(row.unit); });
-    var html = list.length ? '<div class="h">ราคาอ้างอิงแต่ละยี่ห้อ ใช้เทียบราคา ไม่บังคับว่าต้องซื้อยี่ห้อไหน</div>' + list.map(function (x, n) {
-      return '<div class="r"><span><b>' + esc(x.r.brand) + '</b> ' + esc(join([x.r.model, x.r.spec])) + '</span><span class="pr">' + esc(per(x.r)) + '</span><span class="muted small">' + esc(join([x.r.shop, thd(x.r.price_date), x.from])) + '</span>' +
-        (canEdit ? '<button type="button" class="btn small" data-brand-use="' + i + ':' + n + '">ใช้</button>' : '<span></span>') + '</div>';
-    }).join('') : '';
-    if (canEdit && D.canWrite && nz(row.brand) && nz(row.description) && num(row.unit_price) > 0 && !known) html += '<button type="button" class="btn small x" data-brand-keep="' + i + '">เก็บยี่ห้อและราคานี้เข้าฐาน</button>';
-    return html;
+  /** ยี่ห้อและราคาของแถวนี้ยังไม่อยู่ในฐาน → ปุ่มเก็บ */
+  function keepHtml(row, i, canEdit) {
+    if (!D || !canEdit || !D.canWrite || !nz(row.brand) || !nz(row.description) || !(num(row.unit_price) > 0)) return '';
+    var known = D.brands.some(function (r) { return !off(r) && sameItem(r, row) && norm(r.brand) === norm(row.brand) && norm(join([r.model, r.spec])) === norm(row.model) && num(r.price) === num(row.unit_price) && norm(r.unit) === norm(row.unit); });
+    return known ? '' : '<button type="button" class="btn small" data-brand-keep="' + i + '">จำยี่ห้อและราคานี้ไว้ใช้ครั้งหน้า</button>';
+  }
+  /** ย้ายชื่อยี่ห้อออกจากชื่อรายการ (ซึ่งลงเอกสาร) ไปไว้ช่องยี่ห้อ */
+  function moveBrand(row, brand) {
+    var body = String(brand).replace(/\s/g, '').split('').map(function (c) { return c.replace(/[.*+?^${}()|[\]\\\/]/g, '\\$&'); }).join('\\s*');
+    var t = String(row.description || '').replace(new RegExp('(ยี่ห้อ\\s*)?' + body, 'ig'), ' ').replace(/\(\s*\)/g, '').replace(/\s+/g, ' ').trim();
+    if (t) { row.description = t; row.item_code = ''; }
+    if (!nz(row.brand)) row.brand = brand;
   }
   /** ใช้ยี่ห้อจากรายการเทียบราคา: ราคาที่กรอกไว้แล้วไม่ถูกทับ */
   function applyRef(row, n, selfId) {
@@ -118,10 +121,10 @@
     });
     return out;
   }
-  function leakHtml(list) {
+  function leakHtml(list, canEdit) {
     if (!list.length) return '';
     var by = {}; list.forEach(function (x) { (by[x.brand] = by[x.brand] || []).push(x.where); });
-    return '<div class="banner warn" role="status"><b>มีชื่อยี่ห้อในข้อความที่จะลงเอกสาร</b><br>' + Object.keys(by).map(function (b) { return '"' + esc(b) + '" ในช่อง ' + esc(by[b].join(', ')); }).join('<br>') + '<br>ถ้าไม่ได้ตั้งใจ ให้ใช้ชื่อกลางแทน แล้วย้ายยี่ห้อไปไว้ในช่องสำหรับผู้ไปซื้อ</div>';
+    return '<div class="banner warn" role="status"><b>มีชื่อยี่ห้อในข้อความที่จะลงเอกสาร</b><br>' + Object.keys(by).map(function (b) { return '"' + esc(b) + '" ในช่อง ' + esc(by[b].join(', ')) + (canEdit ? by[b].map(function (w) { var m = w.match(/^รายการที่ (\d+)$/); return m ? ' <button type="button" class="btn small" data-brand-move="' + (m[1] - 1) + ':' + esc(b) + '">ย้ายไปช่องยี่ห้อ' + (by[b].length > 1 ? ' รายการที่ ' + m[1] : '') + '</button>' : ''; }).join('') : ''); }).join('<br>') + '<br>เอกสารราชการไม่ควรระบุยี่ห้อ ให้ใช้ชื่อกลางแทน</div>';
   }
 
   // ================================================================ ฟอร์ม
@@ -290,5 +293,5 @@ var staff = D.isStaff, nWait = D.wishes.filter(function (w) { return w.state ===
     var had = D ? JSON.stringify(D) : ''; if (D && !root.innerHTML) draw(); else if (!D) setTimeout(function () { if (!D && !root.innerHTML) root.innerHTML = '<p class="muted">กำลังเปิดข้อมูล</p>'; }, 500);
     return load().then(function () { if (had && JSON.stringify(D) === had && root.innerHTML) return; if (which === 'wish' && W) readWish(); draw(); }).catch(function (e) { if (!D) root.innerHTML = '<div class="banner bad">' + esc(e.message) + '</div>'; });
   }
-  window.BrandUI = { show: show, load: load, ready: function () { return !!D; }, wishRow: wishRow, onLoad: function (f) { hook = f; }, waitingCount: function () { return D && D.isStaff ? D.wishes.filter(function (w) { return w.state === 'waiting'; }).length : 0; }, brandNames: brandNames, cmpHtml: cmpHtml, applyRef: applyRef, priceOf: priceOf, keepRow: keepRow, waiting: waiting, wantHtml: wantHtml, pickWishes: pickWishes, leaks: leaks, leakHtml: leakHtml };
+  window.BrandUI = { show: show, load: load, ready: function () { return !!D; }, wishRow: wishRow, onLoad: function (f) { hook = f; }, waitingCount: function () { return D && D.isStaff ? D.wishes.filter(function (w) { return w.state === 'waiting'; }).length : 0; }, brandNames: brandNames, keepHtml: keepHtml, moveBrand: moveBrand, refs: refs, applyRef: applyRef, priceOf: priceOf, keepRow: keepRow, waiting: waiting, wantHtml: wantHtml, pickWishes: pickWishes, leaks: leaks, leakHtml: leakHtml };
 })();

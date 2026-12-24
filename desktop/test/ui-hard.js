@@ -17,7 +17,7 @@ app.whenReady().then(async () => {
     await shot('new'); await K.take('กระดาษ'); await type('[data-ik="qty"]', '7'); await type('[data-ik="unit_price"]', '10');
     await click('#main-nav [data-view=reg]'); await wait(150); await click('#main-nav [data-view=proc]'); ok(await js("document.querySelector('[data-ik=qty]')&&document.querySelector('[data-ik=qty]').value==='7'"), 'พิมพ์งานใหม่ค้าง ไปหน้าทะเบียนแล้วกลับ ของที่พิมพ์ยังอยู่');
     await click('#nw-back'); await click('#p-new'); ok(await js("document.querySelector('[data-ik=qty]').value==='7'"), 'กลับหน้างานแล้วเปิดใหม่ ของที่พิมพ์ยังอยู่');
-    await click('#nw-make'); await until("!!document.getElementById('act-main')", 'แฟ้ม');
+    await type('#f-subject', 'งานร่างค้าง'); await click('#nw-make'); await until("!!document.getElementById('act-main')", 'แฟ้ม');
   });
   let id = '';
   await step('ปิดหน้าทันทีหลังพิมพ์', async () => {
