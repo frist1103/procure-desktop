@@ -30,8 +30,10 @@ try {
     finally { if ($d) { try { $d.Saved = $true; $d.Close() } catch {} } }
   }
 } finally {
-  try { $w.Quit() } catch {}
+  # ปิดเฉพาะ Word ที่ไม่มีไฟล์ค้าง (กันกรณีระบบไปเกาะ Word ที่ผู้ใช้เปิดงานไว้: ไม่ปิดของผู้ใช้)
+  try { if ($w.Documents.Count -eq 0) { $w.Quit() } } catch {}
   try { [void][System.Runtime.InteropServices.Marshal]::ReleaseComObject($w) } catch {}
+  [GC]::Collect(); [GC]::WaitForPendingFinalizers()
 }
 Write-Output (ConvertTo-Json -Compress -Depth 4 -InputObject @{ results = @($out) })
 `;

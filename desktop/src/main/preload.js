@@ -6,7 +6,7 @@ contextBridge.exposeInMainWorld('api', {
   changePassword: call('changePassword'), recoverPassword: call('recoverPassword'), recoveryCodeNew: call('recoveryCodeNew'), sync: call('sync'), logout: call('logout'),
   listProcs: call('listProcs'), proc: call('proc'), discardErrors: call('discardErrors'), refRaw: call('refRaw'), getProc: call('getProc'), getRef: call('getRef'), appInfo: call('appInfo'),
   docInfo: call('docInfo'), docChooseRoot: call('docChooseRoot'), docOpenRoot: call('docOpenRoot'), docOpenLog: call('docOpenLog'), docSetPdf: call('docSetPdf'), docRefresh: call('docRefresh'), docActive: call('docActive'),
-  mainInfo: call('mainInfo'), mainMigrate: call('mainMigrate'), backupNow: call('backupNow'), backupOpen: call('backupOpen'),
+  mainInfo: call('mainInfo'), mainMigrate: call('mainMigrate'), mainHandover: call('mainHandover'), mainForceRelease: call('mainForceRelease'), backupNow: call('backupNow'), backupOpen: call('backupOpen'),
   updateState: call('updateState'), updateCheck: call('updateCheck'), updateDownload: call('updateDownload'), updateInstall: call('updateInstall'),
   onUpdate: (fn) => ipcRenderer.on('update', (_e, u) => fn(u)),
   onDocJob: (fn) => ipcRenderer.on('docjob', (_e, j) => fn(j)),

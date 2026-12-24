@@ -75,7 +75,9 @@
         <h3>ข้อมูลในเครื่อง</h3>
         <p id="m-status" class="muted small"></p>
         <div id="m-table" class="small"></div>
-        <div class="row"><button id="m-migrate" class="sbtn hidden">ย้ายข้อมูลทุกตารางลงเครื่อง</button></div>
+        <div class="row"><button id="m-migrate" class="sbtn hidden">ย้ายข้อมูลทุกตารางลงเครื่อง</button> <button id="m-force" class="sbtn hidden">ปลดเครื่องหลักเดิมที่เปิดไม่ได้</button></div>
+        <div id="m-hand-box" hidden><h3>ส่งต่อเครื่องหลัก</h3><p class="muted small">ใช้เมื่อจะย้ายไปทำงานที่เครื่องอื่น: ส่งสำเนาทั้งหมดขึ้นเว็บ แล้วเครื่องนี้ดูข้อมูลได้อย่างเดียว จากนั้นเครื่องใหม่กด "ย้ายข้อมูลลงเครื่องนี้" (ต้องมีเน็ต และใช้บัญชีผู้ดูแลระบบ)</p>
+          <div class="row"><button id="m-hand" class="sbtn">ส่งต่อเครื่องหลัก</button></div></div>
         <p id="m-msg" class="muted small" role="status"></p>
       </section>
       <section id="adm-doc">
@@ -88,6 +90,7 @@
 
   <section id="v-login" class="auth hidden">
     <h2>เข้าสู่ระบบ</h2>
+    <p id="l-notice" class="small st-warn" hidden></p>
     <form id="f-login">
       <label>ชื่อผู้ใช้<input id="l-user" autocomplete="username" required></label>
       <label>รหัสผ่าน<input id="l-pass" type="password" autocomplete="current-password" required></label>

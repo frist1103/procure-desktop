@@ -55,8 +55,9 @@ function createMock() {
       case 'logout': s.revoked = true; return { ok: true, data: { logged_out: true } };
       case 'export_all': { // เหมือน gwExportAll_ (GatewayExport.gs 0.12): ย้ายข้อมูล = ผู้ดูแลเท่านั้น · เครื่องตัวหลักดึงตารางของเว็บได้
         const partial = Array.isArray(req.tables);
-        if (partial ? !(st.claimed && req.device === st.claimed.device) : !u.roles.includes('admin')) return err('FORBIDDEN', 'ย้ายข้อมูลลงเครื่องได้เฉพาะผู้ดูแลระบบ');
-        if (req.claim) { if (st.claimed && st.claimed.device !== req.device) return err('CLAIMED', 'เครื่องอื่นเป็นตัวหลักอยู่แล้ว'); st.claimed = { device: req.device }; }
+        if (partial && !(st.claimed && st.claimed.device && req.device === st.claimed.device)) return err('NOT_MAIN', 'เครื่องนี้ไม่ใช่ตัวหลักของระบบ');
+        if (!partial && !u.roles.includes('admin')) return err('FORBIDDEN', 'ย้ายข้อมูลลงเครื่องได้เฉพาะผู้ดูแลระบบ');
+        if (req.claim) { if (st.claimed && st.claimed.device && st.claimed.device !== req.device) return err('CLAIMED', 'เครื่องอื่นเป็นตัวหลักอยู่แล้ว'); st.claimed = { device: req.device }; st.claims = (st.claims || 0) + 1; }
         if (st.exportFail) return err('SERVER', st.exportFail);
         const procs = Object.values(st.procs);
         const users = Object.keys(st.users).map((k) => {
@@ -86,6 +87,13 @@ function createMock() {
           } : {}),
           ProjectInbox: compact(st.inbox || [], ['inbox_id', 'project_id', 'activity_name', 'data_json', 'state', 'at', 'client'])
         };
+        // ตารางที่เครื่องหลักส่งขึ้นมาแล้ว: ใช้ฉบับที่ส่งมา (เหมือนชีตบนเว็บหลัง push_rows)
+        Object.keys(st.web || {}).forEach((n) => { const w = st.web[n];
+          if (w.mode === 'replace') T[n] = { cols: w.cols, rows: w.rows };
+          else if (T[n]) { const ki = T[n].cols.indexOf(w.key), wk = w.cols.indexOf(w.key);
+            w.rows.forEach((r) => { let cur = T[n].rows.find((x) => String(x[ki]) === String(r[wk]));
+              if (!cur && w.mode === 'upsert') { cur = T[n].cols.map(() => ''); T[n].rows.push(cur); }
+              if (cur) w.cols.forEach((c, i) => { let j = T[n].cols.indexOf(c); if (j < 0) { T[n].cols.push(c); T[n].rows.forEach((x) => x.push('')); j = T[n].cols.length - 1; } cur[j] = r[i]; }); }); } });
         if (partial) Object.keys(T).forEach((k) => { if (!req.tables.includes(k)) delete T[k]; });
         const counts = {}; Object.keys(T).forEach((k) => { counts[k] = T[k].rows.length; });
         if (st.exportBadCount) counts[st.exportBadCount] += 1; // จำลองเซิร์ฟเวอร์บอกจำนวนไม่ตรงกับที่ส่ง
@@ -93,7 +101,17 @@ function createMock() {
       }
       case 'push_rows': {
         if (st.pushFail) return err(st.pushFail === 'offline' ? 'OFFLINE' : 'SERVER', 'ส่งไม่ได้');
-        if (!st.claimed || req.device !== st.claimed.device) return err('NOT_MAIN', 'เครื่องนี้ไม่ใช่ตัวหลัก');
+        if (req.op === 'release') {
+          if (req.force) { if (!u.roles.includes('admin')) return err('FORBIDDEN', 'ปลดเครื่องหลักได้เฉพาะผู้ดูแลระบบ'); const old = st.claimed && st.claimed.device; st.claimed = { device: '', last: old }; return { ok: true, data: { released: true, forced: true, old } }; }
+          if (st.claimed && !st.claimed.device && st.claimed.last === req.device) return { ok: true, data: { released: true, again: true } };
+          if (!st.claimed || req.device !== st.claimed.device) return err('NOT_MAIN', 'เครื่องนี้ไม่ใช่ตัวหลัก');
+          const bad = Object.keys(req.counts || {}).filter((n) => st.web && st.web[n] && st.web[n].rows.length !== req.counts[n]);
+          if (bad.length) return err('NOT_SYNCED', 'จำนวนแถวบนเว็บไม่ตรงกับเครื่อง: ' + bad.join(', '));
+          st.claimed = { device: '', last: req.device }; st.releases = (st.releases || 0) + 1;
+          if (st.dropAfterRelease) { st.dropAfterRelease = false; return 'DROP'; }
+          return { ok: true, data: { released: true } };
+        }
+        if (!st.claimed || !st.claimed.device || req.device !== st.claimed.device) return err('NOT_MAIN', 'เครื่องนี้ไม่ใช่ตัวหลัก');
         st.pushes = st.pushes || []; st.pushes.push(req.tables);
         st.web = st.web || {};
         Object.keys(req.tables).forEach((n) => { st.web[n] = req.tables[n]; });
@@ -176,6 +194,7 @@ function createMock() {
       if (st.html) { rs.writeHead(200, { 'Content-Type': 'text/html' }); rs.end('<html>Sign in</html>'); return; }
       let out, act = '';
       try { const q = JSON.parse(body); act = q.action; out = handle(q); } catch (e) { out = err('BAD_JSON', 'คำขอไม่ใช่ JSON'); }
+      if (out === 'DROP') { rq.socket.destroy(); return; } // เซิร์ฟเวอร์ทำแล้วแต่คำตอบหายกลางทาง
       Object.assign(out, { api_version: '1', ms: 1, server_time: stamp(st.now) });
       const send = () => { rs.writeHead(200, { 'Content-Type': 'application/json' }); rs.end(JSON.stringify(out)); };
       // จำลองเซิร์ฟเวอร์ช้า: st.slow = { action: 'doc_assets', ms: 500 }

@@ -22,7 +22,7 @@ const secretBox = {
 function createWindow() {
   win = new BrowserWindow({
     width: 1280, height: 800, minWidth: 960, minHeight: 600, title: 'ระบบจัดซื้อพัสดุ', autoHideMenuBar: true,
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true }
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false }
   });
   win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
   // ลิงก์ภายนอก (เช่น ไฟล์ใน Drive) เปิดในเบราว์เซอร์ ไม่เปิดในโปรแกรม
@@ -111,6 +111,8 @@ function boot(opt) {
   handle('docRefresh', () => client.docs.refreshAssets().then((a) => a.templates.filter((t) => t.b64).length));
   handle('mainInfo', () => client.mainInfo());
   handle('mainMigrate', () => client.migrateAll());
+  handle('mainHandover', () => client.handoverRelease());
+  handle('mainForceRelease', () => client.forceRelease());
   handle('backupNow', () => client.backupNow());
   handle('backupOpen', () => { fs.mkdirSync(client.backups.dir, { recursive: true }); return shell.openPath(client.backups.dir); });
   handle('appInfo', () => ({ version: require('../../package.json').version, dataDir: client.dataDir }));
@@ -120,6 +122,12 @@ function boot(opt) {
   return win;
 }
 
+// เครื่องแรมน้อย (เช่น 4 GB ที่ Windows ใช้ไปเกิน 3 GB แล้ว): หน้าจอเป็นแบบฟอร์ม ไม่ต้องใช้การ์ดจอ
+// ตัดการเร่งความเร็วด้วยการ์ดจอ บริการที่ไม่ใช้ และไม่โหลดพจนานุกรมตรวจคำ (ตั้ง PROCURE_LEAN=0 เพื่อปิด)
+if (process.env.PROCURE_LEAN !== '0') {
+  app.disableHardwareAcceleration();
+  app.commandLine.appendSwitch('disable-features', 'SpareRendererForSitePerProcess,AudioServiceOutOfProcess,MediaRouter,WebRtcHideLocalIpsWithMdns');
+}
 if (process.env.PROCURE_MAIN !== 'lib') app.whenReady().then(() => boot());
 module.exports = { boot };
 

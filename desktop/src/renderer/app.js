@@ -104,6 +104,7 @@ function render(s) {
   $('who').textContent = s.user ? (s.user.display_name || s.user.username) : '';
   $('warn').textContent = s.warning || ''; $('warn').classList.toggle('hidden', !s.warning);
   drawSaved(); drawNet(); drawRecover();
+  $('l-notice').textContent = s.notice || ''; $('l-notice').hidden = !s.notice;
   const errs = local() ? [] : s.outboxErrors || [];
   $('oberr-msg').textContent = errs.length ? 'มีงานที่ส่งขึ้นเว็บไม่ได้ ' + errs.length + ' รายการ: ' + errs.map((e) => e.proc_id + ' ' + e.error).join(' | ') : '';
   $('oberr').classList.toggle('hidden', !errs.length);
@@ -124,13 +125,16 @@ function drawNet() {
     $('lastsync').textContent = ''; $('pending').textContent = S.pushWaiting ? '· มีงานรอส่งสำเนา' : ''; $('net-err').textContent = '';
     $('btn-sync').textContent = 'ส่งสำเนาขึ้นเว็บตอนนี้';
     const bkOld = S.lastBackup && Date.now() - new Date(S.lastBackup) > 3 * 864e5;
-    const msg = S.pushStale ? 'ส่งสำเนาข้อมูลขึ้นเว็บไม่ได้มา ' + (S.pushStaleDays || 1) + ' วันแล้ว ข้อมูลยังอยู่ครบในเครื่องนี้ ต่อเน็ตแล้วกดส่งสำเนา หรือแจ้งผู้ดูแลระบบ'
+    const msg = S.readOnly ? 'กำลังส่งต่อเครื่องหลัก เครื่องนี้หยุดบันทึกงานและออกเลขไว้ก่อน จะยืนยันกับเว็บเองเมื่อมีเน็ต' : S.pushStale ? 'ส่งสำเนาข้อมูลขึ้นเว็บไม่ได้มา ' + (S.pushStaleDays || 1) + ' วันแล้ว ข้อมูลยังอยู่ครบในเครื่องนี้ ต่อเน็ตแล้วกดส่งสำเนา หรือแจ้งผู้ดูแลระบบ'
       : bkOld ? 'ยังไม่ได้สำรองข้อมูลมาหลายวัน กดสำรองได้ที่ ตั้งค่า > ข้อมูลในเครื่อง' : '';
     $('stale').classList.toggle('hidden', !main || !msg); $('stale-msg').textContent = msg; $('stale-btn').hidden = !S.pushStale;
     $('mig').classList.add('hidden');
     return;
   }
-  $('stale').classList.add('hidden'); $('mig').classList.toggle('hidden', !main || !S.migrateOffer || !!S.pending);
+  const ro = S.readOnly && S.readOnly.state === 'released';
+  $('stale').classList.toggle('hidden', !main || !ro); $('stale-btn').hidden = true;
+  if (ro) $('stale-msg').textContent = 'เครื่องนี้ส่งต่อเครื่องหลักไปเครื่องอื่นแล้ว ดูข้อมูลได้อย่างเดียว';
+  $('mig').classList.toggle('hidden', !main || !S.migrateOffer || !!S.pending);
   $('net').textContent = S.online === false ? 'ติดต่อเว็บไม่ได้ตอนนี้' : S.online ? 'ติดต่อเว็บได้' : '';
   $('lastsync').textContent = S.syncing ? '· กำลังแลกข้อมูล' : S.lastSync ? '· แลกข้อมูลล่าสุด' + when(S.lastSync) : '';
   $('pending').textContent = S.pending ? '· รอส่งขึ้นเว็บ ' + S.pending + ' รายการ' : '';
@@ -170,7 +174,8 @@ async function showMainInfo(msg) {
     }
     $('m-table').innerHTML = h;
     $('m-migrate').classList.toggle('hidden', !i.canMigrate);
-    $('m-migrate').textContent = m.migrated ? 'ย้ายข้อมูลทุกตารางลงเครื่องอีกครั้ง' : 'ย้ายข้อมูลทุกตารางลงเครื่อง';
+    $('m-migrate').textContent = i.readOnly ? 'รับกลับมาเป็นเครื่องหลัก (ย้ายข้อมูลลงเครื่องนี้)' : m.migrated ? 'ย้ายข้อมูลทุกตารางลงเครื่องอีกครั้ง' : 'ย้ายข้อมูลทุกตารางลงเครื่อง';
+    $('m-hand-box').hidden = !i.canHandover; docRootNow = i.docRoot || '';
     $('m-msg').textContent = msg || (i.loggedIn && !i.canMigrate ? 'ปุ่มย้ายข้อมูลใช้ได้เฉพาะบัญชีผู้ดูแลระบบ' : '');
   } catch (e) { $('m-status').textContent = e.message; }
 }
@@ -178,10 +183,24 @@ $('m-migrate').onclick = async () => {
   if (!confirm('ย้ายข้อมูลทั้งหมดลงเครื่องนี้?\n\n• หลังย้าย เครื่องนี้เป็นที่เก็บข้อมูลหลัก ทำงาน ออกเลข และเข้าสู่ระบบได้แม้ไม่มีเน็ต\n• เว็บจะหยุดออกเลขเอง เพื่อไม่ให้เลขซ้ำกับเครื่องนี้ และรับสำเนาจากเครื่องเมื่อมีเน็ต\n• งานที่ยังรอส่งต้องส่งให้ครบก่อน · ทำครั้งเดียว ใช้เวลาไม่ถึงนาที')) return;
   let msg = '';
   await btnBusy($('m-migrate'), 'กำลังย้ายข้อมูล…', async () => {
-    try { const r = await run('mainMigrate'); msg = r.verify.ok ? 'ย้ายเสร็จ จำนวนแถวตรงกับเซิร์ฟเวอร์ทุกตาราง และสำรองไว้แล้ว ตอนนี้ทำงานในเครื่องได้โดยไม่ต้องมีเน็ต' : 'ย้ายเสร็จ แต่มีตารางที่จำนวนแถวไม่ตรง — ดูตารางด้านบน'; S = await run('state'); render(S); }
-    catch (e) { msg = 'ย้ายไม่สำเร็จ: ' + e.message; }
+    try { const r = await run('mainMigrate'); msg = r.verify.ok ? 'ย้ายเสร็จ จำนวนแถวตรงกับเซิร์ฟเวอร์ทุกตาราง และสำรองไว้แล้ว ตอนนี้ทำงานในเครื่องได้โดยไม่ต้องมีเน็ต · ไฟล์ Word/PDF ที่ทำไว้ที่เครื่องเดิมไม่ได้ย้ายมาด้วย ถ้าต้องการ คัดลอกโฟลเดอร์เอกสารของเครื่องเดิมมาไว้ที่ ' + (r.docRoot || docRootNow) + ' หรือกดทำเอกสารใหม่จากงานก็ได้' : 'ย้ายเสร็จ แต่มีตารางที่จำนวนแถวไม่ตรง — ดูตารางด้านบน'; $('m-force').classList.add('hidden'); S = await run('state'); render(S); }
+    catch (e) { msg = 'ย้ายไม่สำเร็จ: ' + e.message; $('m-force').classList.toggle('hidden', !/เครื่องอื่นเป็นเครื่องหลัก|CLAIMED/.test(e.message)); }
   });
   showMainInfo(msg);
+};
+let docRootNow = '';
+$('m-hand').onclick = async () => {
+  if (!confirm('ส่งต่อเครื่องหลักไปเครื่องอื่น?\n\n• ส่งสำเนาทั้งหมดขึ้นเว็บก่อน ถ้าส่งไม่ครบจะไม่ส่งต่อ และเครื่องนี้ทำงานได้ตามเดิม\n• ส่งต่อแล้ว เครื่องนี้ดูข้อมูลได้อย่างเดียว ออกเลขไม่ได้ (กันเลขซ้ำ)\n• จากนั้นไปกด "ย้ายข้อมูลลงเครื่องนี้" ที่เครื่องใหม่ด้วยบัญชีผู้ดูแล\n• ไฟล์ Word/PDF อยู่ที่ ' + docRootNow + ' ถ้าต้องการไฟล์เดิมที่เครื่องใหม่ ให้คัดลอกโฟลเดอร์นี้ไปเอง')) return;
+  let msg = '';
+  await btnBusy($('m-hand'), 'กำลังส่งสำเนาและส่งต่อ…', async () => {
+    try { await flush(); const r = await run('mainHandover'); msg = 'ส่งต่อแล้ว ไปกด "ย้ายข้อมูลลงเครื่องนี้" ที่เครื่องใหม่ได้เลย · โฟลเดอร์เอกสารของเครื่องนี้: ' + (r.docRoot || docRootNow); }
+    catch (e) { msg = e.message; }
+  });
+  S = await run('state'); if (S.screen !== 'main') settingsOpen = false; render(S); if (S.screen === 'main') showMainInfo(msg);
+};
+$('m-force').onclick = async () => {
+  if (!confirm('ปลดเครื่องหลักเดิม ใช้เฉพาะเมื่อเครื่องเดิมเสียจนเปิดไม่ได้\n\n• งานที่เครื่องเดิมทำไว้แต่ยังไม่ได้ส่งขึ้นเว็บ จะไม่ตามมาที่เครื่องนี้\n• ถ้าเครื่องเดิมกลับมาต่อเน็ต จะล็อกตัวเองเป็นดูอย่างเดียว แต่ถ้าไม่เคยต่อเน็ตเลย ยังออกเลขได้ ห้ามใช้เครื่องเดิมทำงานต่อ\n\nปลด แล้วย้ายข้อมูลลงเครื่องนี้ต่อเลย?')) return;
+  await btnBusy($('m-force'), 'กำลังปลด…', async () => { try { await run('mainForceRelease'); $('m-force').classList.add('hidden'); $('m-migrate').click(); } catch (e) { showMainInfo('ปลดไม่สำเร็จ: ' + e.message); } });
 };
 $('m-backup').onclick = async () => {
   await btnBusy($('m-backup'), 'กำลังสำรอง…', async () => { try { await flush(); await run('backupNow'); $('bk-msg').textContent = 'สำรองแล้ว'; } catch (e) { $('bk-msg').textContent = e.message; } });

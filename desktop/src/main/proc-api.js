@@ -31,6 +31,7 @@ class ProcApi {
 
   async call(name, args) {
     if (!this.store) throw new GatewayError('NO_STORE', 'ยังไม่ได้ล็อกอิน');
+    if (/^api(ProcSave|ProcConfirm|ProcVoid|ProcSaveVendor|ProcAddDepartment|BrandSave|BrandActive|WishSave|WishCancel|PlanApply|PlanReject|PlanSetSheet)$/.test(name)) { const ro = this.c._readOnlyErr && this.c._readOnlyErr(); if (ro) throw ro; }
     const fn = {
       apiProcMeta: () => this.store.get('meta', null),
       apiProcList: (fy, opt) => this.list(fy, opt || {}),

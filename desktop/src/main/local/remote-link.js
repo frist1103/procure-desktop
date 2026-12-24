@@ -78,6 +78,7 @@ class RemoteLink {
     try { const r = await g.call(action, params); if (this.st.offline) this._set({ offline: false }); return r; } catch (e) {
       if (e.offline) this._set({ offline: true });
       if (e.sessionDead) this.forget();
+      if (e.code === 'NOT_MAIN' && this.o.onNotMain && !(params && params.op === 'release')) this.o.onNotMain();
       throw e;
     }
   }

@@ -46,6 +46,7 @@ class Client {
     this.local = null; // ประตูในเครื่อง (เมื่อเครื่องนี้เป็นตัวหลักแล้ว)
     this.remote = new RemoteLink({ dataDir: this.dataDir, box: this.box, url: () => this.settings.gatewayUrl, fetch: this.fetch, allowLocal: this.allowLocal,
       main: () => this.main, local: () => this.local, now: opt.now, onChange: () => this._set({}),
+      onNotMain: () => this._markReleased({ by: 'web' }),
       onPulled: () => { if (this.store) this.sync().catch(() => {}); } });
     // สำรองในเครื่อง: ฐานหลักของเครื่อง + ฐานงานของผู้ใช้ที่ล็อกอินอยู่
     this.backups = new Backups(path.join(this.dataDir, 'backups'), () => [this.mainFile(), this.store && this.store.file], { now: opt.now });
@@ -76,11 +77,89 @@ class Client {
       const b = this.backups.list()[0];
       Object.assign(extra, { online: null, lastBackup: b ? b.at : '', lastPush: r.lastPush, pushWaiting: r.waiting, pushStale: r.stale, pushStaleDays: r.staleDays,
         remoteLinked: r.linked, needRecoveryCode: !!(this.state.user && this.local && !this.local.hasRecovery(this.state.user.username)) });
-    } else extra.migrateOffer = !!(this.state.user && this.main && this.isAdmin() && this.main.meta('claimed', null) === null);
+    }
+    const ro = this.readOnlyInfo();
+    if (ro) extra.readOnly = ro;
+    if (!local) extra.migrateOffer = !!(this.state.user && this.main && this.isAdmin() && this.main.meta('claimed', null) === null);
     return Object.assign({}, this.state, extra);
   }
   /** เครื่องนี้เป็นตัวหลักแล้ว (ย้ายข้อมูลและรับสิทธิ์ออกเลขจากเว็บแล้ว) → ทำงานในเครื่องทั้งหมด */
-  isLocal() { return !!(this.main && this.main.meta('claimed', null)); }
+  isLocal() { return !!(this.main && this.main.meta('claimed', null)) && !this.isReleased(); }
+  /** ส่งต่อเครื่องหลักไปเครื่องอื่นแล้ว — จำไว้ทั้งในฐานและในไฟล์แยก (กู้ฐานจากสำเนาเก่าแล้วก็ยังล็อกอยู่) */
+  isReleased() {
+    const c = this.main && this.main.meta('claimed', null);
+    if (!c) return false;
+    if (this.main.meta('released', null)) return true;
+    const f = this._readJson('released.json', null);
+    return !!(f && f.device && f.device === c.device);
+  }
+  /** ดูได้อย่างเดียว: กำลังส่งต่อเครื่องหลัก (รอเว็บยืนยัน) หรือส่งต่อไปแล้ว */
+  readOnlyInfo() {
+    if (!this.main || !this.main.meta('claimed', null)) return null;
+    if (this.isReleased()) { const r = this.main.meta('released', null) || this._readJson('released.json', {}) || {}; return { state: 'released', at: r.at || '', forced: !!r.forced }; }
+    const g = this.main.meta('releasing', null);
+    return g ? { state: 'releasing', at: g.at } : null;
+  }
+  _readOnlyErr() {
+    const ro = this.readOnlyInfo();
+    if (!ro) return null;
+    return new GatewayError('READ_ONLY', ro.state === 'releasing'
+      ? 'เครื่องนี้กำลังส่งต่อเครื่องหลัก หยุดบันทึกงานและออกเลขไว้ก่อน จะยืนยันกับเว็บเองเมื่อมีเน็ต'
+      : 'เครื่องนี้ส่งต่อเครื่องหลักไปเครื่องอื่นแล้ว ดูข้อมูลได้อย่างเดียว ถ้าจะใช้เครื่องนี้ทำงานต่อ ผู้ดูแลกด "รับกลับมาเป็นเครื่องหลัก" ที่ ตั้งค่า');
+  }
+  /** ส่งต่อเครื่องหลัก (ปุ่มที่เครื่องเดิม): ล็อกก่อน → ส่งสำเนาให้ครบ → ให้เว็บปลด (เทียบจำนวนแถว) → เครื่องนี้ดูได้อย่างเดียว */
+  async handoverRelease() {
+    await this.ensureMain();
+    if (!this.isLocal()) throw new GatewayError('NOT_LOCAL', 'เครื่องนี้ไม่ใช่เครื่องหลัก');
+    if (!this.isAdmin()) throw new GatewayError('FORBIDDEN', 'ส่งต่อเครื่องหลักได้เฉพาะบัญชีผู้ดูแลระบบ');
+    if (!this.remote.linked()) throw new GatewayError('NO_LINK', 'ยังไม่ได้เชื่อมกับเว็บ — ต่อเน็ต ออกจากระบบแล้วเข้าใหม่ก่อน แล้วกดอีกครั้ง');
+    if (!this.main.meta('releasing', null)) { this.main.setMeta('releasing', { at: new Date().toISOString(), by: this.state.user.username }); this.main.save(); this._set({}); }
+    try {
+      await this.remote.push();
+      if (Object.keys(this.main.pushDirty()).length) throw new GatewayError('NOT_SENT', 'ยังมีตารางที่ส่งไม่ขึ้น');
+    } catch (e) {
+      this.main.setMeta('releasing', null); this.main.save(); this._set({});
+      throw new GatewayError('NOT_SENT', 'ส่งสำเนาขึ้นเว็บไม่ครบ (' + e.message + ') จึงยังไม่ส่งต่อ เครื่องนี้ยังเป็นเครื่องหลักและทำงานได้ตามเดิม');
+    }
+    return this._release();
+  }
+  async _release() {
+    const { PUSH_REPLACE } = require('./local/remote-link');
+    const c = this.main.meta('claimed', null), counts = {};
+    PUSH_REPLACE.forEach((t) => { counts[t] = this.main.rows(t).length; });
+    try { await this.remote.call('push_rows', { op: 'release', device: c.device, counts }); }
+    catch (e) {
+      if (e.code === 'NOT_MAIN') { this._markReleased({ by: 'web' }); return { released: true, docRoot: this.docs.root() }; }
+      if (e.offline) throw new GatewayError('PENDING_RELEASE', 'เน็ตหลุดระหว่างส่งต่อ เครื่องนี้หยุดบันทึกงานไว้ก่อน แล้วจะยืนยันกับเว็บเองเมื่อมีเน็ต (กดส่งต่ออีกครั้งก็ได้)');
+      this.main.setMeta('releasing', null); this.main.save(); this._set({});
+      throw e;
+    }
+    const backup = this._backupNow('handover');
+    this._markReleased({ by: this.state.user ? this.state.user.username : '' });
+    return { released: true, docRoot: this.docs.root(), backup };
+  }
+  _markReleased(info) {
+    const c = this.main && this.main.meta('claimed', null);
+    if (!c || this.isReleased()) return;
+    const r = Object.assign({ at: new Date().toISOString(), device: c.device }, info);
+    this.main.setMeta('released', r); this.main.setMeta('releasing', null); this.main.save();
+    this._writeJson('released.json', r);
+    if (this._pushTimer) clearTimeout(this._pushTimer);
+    this._stopHeartbeat(); this._clearSession();
+    if (this.local) this.local.token = '';
+    this.local = null;
+    if (this.store) { this.store.close(); this.store = null; }
+    this._set({ screen: 'login', user: null, error: '', warning: '', notice: r.by === 'web'
+      ? 'เครื่องนี้ไม่ใช่เครื่องหลักแล้ว (ผู้ดูแลส่งต่อไปเครื่องอื่น) ข้อมูลยังอยู่ในเครื่อง เข้าระบบตอนมีเน็ตเพื่อดูข้อมูลล่าสุด'
+      : 'ส่งต่อเครื่องหลักแล้ว เครื่องนี้ดูข้อมูลได้อย่างเดียว ไปกด "ย้ายข้อมูลลงเครื่องนี้" ที่เครื่องใหม่ได้เลย' });
+  }
+  /** เครื่องหลักเดิมเสียจนเปิดไม่ได้: ผู้ดูแลปลดจากเครื่องใหม่ (งานที่เครื่องเดิมยังไม่ส่งจะไม่ตามมา) */
+  async forceRelease() {
+    if (this.isLocal()) throw new GatewayError('ALREADY', 'เครื่องนี้เป็นเครื่องหลักอยู่แล้ว');
+    if (!this.isAdmin()) throw new GatewayError('FORBIDDEN', 'ปลดเครื่องหลักได้เฉพาะบัญชีผู้ดูแลระบบ');
+    const r = await this._guard(() => this._gateway().call('push_rows', { op: 'release', force: true }));
+    return r.data || {};
+  }
   _openLocal() {
     if (!this.local && this.isLocal()) {
       this.local = new LocalGateway({ main: this.main, now: this.nowMs, remote: this.remote, onWrite: () => { this.state.savedAt = new Date().toISOString(); this._schedulePush(); } });
@@ -147,7 +226,8 @@ class Client {
     await this.ensureMain();
     const list = this.backups.list();
     return { main: this.main.status(), mode: this.isLocal() ? 'local' : 'server', claimed: this.main.meta('claimed', null), remote: this.remote.status(),
-      canMigrate: !this.isLocal() && this.isAdmin() && !!this.store, loggedIn: !!this.store,
+      canMigrate: !this.isLocal() && this.isAdmin() && !!this.store, loggedIn: !!this.store, readOnly: this.readOnlyInfo(),
+      canHandover: this.isLocal() && this.isAdmin() && !this.main.meta('releasing', null), docRoot: this.docs.root(),
       backups: { dir: this.backups.dir, count: list.length, keep: this.backups.keep, last: list[0] || null } };
   }
 
@@ -163,15 +243,22 @@ class Client {
     // งานที่ยังรอส่ง: ส่งขึ้นเว็บให้หมดก่อน (ไม่ทิ้ง) — ส่งไม่หมดก็ยังไม่ย้าย งานยังอยู่ในเครื่องครบ
     await this._guard(() => this.proc.flush());
     if (this.proc.pendingIds().size) throw new GatewayError('PENDING', 'ยังมีงานรอส่งขึ้นเว็บ ' + this.proc.pendingIds().size + ' งานที่ส่งไม่ผ่าน — ดูรายการที่แจ้งไว้ก่อน แล้วค่อยย้าย (งานยังอยู่ในเครื่องครบ)');
-    const before = this.main.meta('migrated_at', '') ? this.backupAfterSave('before-migrate') : null;
+    const before = this.main.meta('migrated_at', '') ? this._backupNow('before-migrate') : null;
     let device = this.main.meta('device_id', '');
     if (!device) { device = 'M' + require('crypto').randomBytes(8).toString('hex'); this.main.setMeta('device_id', device); }
     // รับข้อมูลทุกตาราง + ให้เว็บหยุดออกเลขและบันทึกงานเอง (เครื่องนี้เป็นตัวหลักนับจากนี้)
-    const r = await this._guard(() => this._gateway().call('export_all', { claim: true, device, device_name: this.settings.deviceName }));
+    let r;
+    try { r = await this._guard(() => this._gateway().call('export_all', { claim: true, device, device_name: this.settings.deviceName })); }
+    catch (e) {
+      if (e.code === 'CLAIMED') throw new GatewayError('CLAIMED', 'มีเครื่องอื่นเป็นเครื่องหลักอยู่ — ที่เครื่องเดิมกด "ส่งต่อเครื่องหลัก" ก่อน (ตั้งค่า > ข้อมูลในเครื่อง) หรือถ้าเครื่องเดิมเสียจนเปิดไม่ได้ กด "ปลดเครื่องหลักเดิมที่เปิดไม่ได้"');
+      throw e;
+    }
     if (!r.data || !r.data.claimed) throw new GatewayError('OLD_SERVER', 'เว็บรุ่นนี้ยังให้เครื่องเป็นตัวหลักไม่ได้ — แจ้งผู้ดูแลระบบ');
     const verify = this.main.importAll(r.data, { username: this.state.user.username, device: this.settings.deviceName });
     if (!verify.ok) { this.main.save(); throw new GatewayError('VERIFY', 'จำนวนแถวที่รับมาไม่ตรงกับเว็บ — ยังไม่สลับมาใช้ในเครื่อง ลองย้ายใหม่อีกครั้ง'); }
     this.main.setMeta('claimed', { at: new Date().toISOString(), device, by: this.state.user.username });
+    this.main.setMeta('released', null); this.main.setMeta('releasing', null);
+    try { fs.unlinkSync(path.join(this.dataDir, 'released.json')); } catch (e) { /* ไม่มี */ }
     this.main.setMeta('push_dirty', {});
     this.main.save();
     // สลับมาใช้ประตูในเครื่อง: ผู้ที่ล็อกอินอยู่ใช้ต่อได้เลย บัตรผ่านของเว็บเก็บไว้ใช้ส่งข้อมูลเบื้องหลัง
@@ -184,7 +271,7 @@ class Client {
     this._set({ user: ls.user, online: null, warning: this._warn(''), error: '' });
     this.store.set('data_version', '');
     await this.sync({ full: true });
-    const backup = this.backupAfterSave('migrate'); // หลังสลับเสร็จ: สำเนานี้เปิดใช้ต่อได้ทันทีถ้าไฟล์เสีย
+    const backup = this._backupNow('migrate'); // หลังสลับเสร็จ: สำเนานี้เปิดใช้ต่อได้ทันทีถ้าไฟล์เสีย
     this._startHeartbeat();
     return Object.assign(await this.mainInfo(), { verify, backup, before });
   }
@@ -192,6 +279,7 @@ class Client {
   /** รหัสกู้คืน (ลืมรหัสผ่าน) — ออกใหม่ แสดงครั้งเดียว */
   async recoveryCodeNew() {
     if (!this.isLocal()) throw new GatewayError('NOT_LOCAL', 'ใช้ได้เมื่อย้ายข้อมูลลงเครื่องแล้ว');
+    if (this._readOnlyErr()) throw this._readOnlyErr();
     const r = await this.local.call('recovery_new', {});
     this._set({});
     return r.data;
@@ -250,6 +338,8 @@ class Client {
     if (fs.existsSync(this.mainFile())) await opening; // เคยย้ายข้อมูลลงเครื่อง: ต้องรู้ก่อนว่าเครื่องเป็นตัวหลักหรือยัง (เปิดไฟล์ในเครื่อง ไม่ใช้เน็ต)
     if (this.isLocal()) return this._startLocal();
     if (!this.settings.gatewayUrl) return this._set({ screen: 'setup' });
+    const s0 = this.session();
+    if (s0 && s0.local) { this._clearSession(); return this._set({ screen: 'login', notice: this.isReleased() ? 'เครื่องนี้ส่งต่อเครื่องหลักไปเครื่องอื่นแล้ว เข้าระบบตอนมีเน็ตเพื่อดูข้อมูลล่าสุด' : '' }); }
     const s = this.session();
     if (!s) return this._set({ screen: 'login' });
     let token = '';
@@ -276,7 +366,7 @@ class Client {
   }
 
   async login(username, password) {
-    this._set({ error: '', warning: '' });
+    this._set({ error: '', warning: '', notice: '' });
     if (this.isLocal()) {
       const r = await this.local.call('login', { username, password, device: this.settings.deviceName });
       await this._afterLocalLogin(r.data);
@@ -297,6 +387,7 @@ class Client {
 
   async changePassword(oldPw, newPw) {
     if (String(newPw || '').length < 8) throw new GatewayError('WEAK_PASSWORD', 'รหัสผ่านต้องยาวอย่างน้อย 8 ตัว');
+    if (this.isLocal() && this._readOnlyErr()) throw this._readOnlyErr();
     await this._guard(() => this._gateway().call('change_password', { old_password: oldPw, new_password: newPw }));
     const s = this.session();
     s.user = Object.assign({}, s.user, { must_change: false });
@@ -358,7 +449,10 @@ class Client {
 
   async heartbeat() {
     if (!this.store) return;
-    if (this.isLocal()) { await this.remote.tick(); this._set({}); return; } // งานเบื้องหลังกับเว็บ ไม่กระทบหน้าจอ
+    if (this.isLocal()) {
+      if (this.main.meta('releasing', null)) { await this._release().catch(() => null); this._set({}); return; } // รอเว็บยืนยันการส่งต่อ
+      await this.remote.tick(); this._set({}); return;
+    } // งานเบื้องหลังกับเว็บ ไม่กระทบหน้าจอ
     try {
       const r = await this._guard(() => this._gateway().call('ping'));
       const pd = r.data || {};
