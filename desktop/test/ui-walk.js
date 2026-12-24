@@ -14,7 +14,7 @@ app.whenReady().then(async () => {
     await until("document.querySelectorAll('#proc-list tr.p-card').length>=5", 'หน้าแรก'); await wait(300); await shot('home');
     K.click_n = K.field_n = K.scroll = 0;
     await click('#p-new'); await shot('new-blank');
-    await pick('.item-desc', 'กระดาษ'); await type('[data-ik="qty"]', '100'); await type('[data-ik="unit_price"]', '115'); await pick('#f-plan', 'วัสดุ'); await shot('new-filled');
+    await K.take('กระดาษ'); await type('[data-ik="qty"]', '100'); await type('[data-ik="unit_price"]', '115'); await pick('#f-plan', 'วัสดุ'); await shot('new-filled');
     await click('#nw-make'); await until("!!document.getElementById('act-main')", 'แฟ้มงาน'); await shot('step1-first');
     ok(await js("document.getElementById('ed-h').textContent==='กระดาษถ่ายเอกสาร A4 80 แกรม'"), 'ชื่องานมาจากรายการของ');
     for (let i = 0; i < 3; i++) await pick(`input[data-cm="TOR"][data-i="${i}"]`, ['สมหญิง', 'วิชัย', 'มาลี'][i]);

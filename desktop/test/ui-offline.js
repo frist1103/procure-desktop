@@ -40,7 +40,7 @@ app.whenReady().then(async () => {
       // ตัดเน็ตตลอดจากนี้
       K.st.offline = true;
       const t0 = Date.now(); await click('#p-new'); console.log('MS งานใหม่', Date.now() - t0);
-      await pick('.item-desc', 'กระดาษ'); await type('[data-ik="qty"]', '100'); await type('[data-ik="unit_price"]', '115'); await pick('#f-plan', 'วัสดุ');
+      await K.take('กระดาษ'); await type('[data-ik="qty"]', '100'); await type('[data-ik="unit_price"]', '115'); await pick('#f-plan', 'วัสดุ');
       await click('#nw-make'); await until(act, 'แฟ้มงาน');
       for (let i = 0; i < 3; i++) await pick(`input[data-cm="TOR"][data-i="${i}"]`, ['สมหญิง', 'วิชัย', 'มาลี'][i]);
       await click('[data-act=nextrow]'); await type('#f-tor_order_no', '112'); await click('[data-act=nextrow]');

@@ -110,7 +110,8 @@ class RemoteLink {
     if (!main || !Object.keys(main.pushDirty()).length) return { sent: 0 };
     const p = this.payload();
     if (!Object.keys(p.tables).length) { main.clearPush(p.sent); main.save(); return { sent: 0 }; }
-    const r = await this.call('push_rows', { device: p.device, tables: p.tables });
+    const send = () => this.call('push_rows', { device: p.device, tables: p.tables });
+    const r = await (this.o.act ? this.o.act.run('push', 'ส่งสำเนาข้อมูลขึ้นเว็บ', send) : send());
     main.clearPush(p.sent); main.save();
     this._set({ lastPush: new Date(this.now()).toISOString(), error: '', failingSince: 0 });
     return Object.assign({ sent: Object.keys(p.tables).length }, r.data || {});
@@ -118,7 +119,8 @@ class RemoteLink {
 
   async pull() {
     const main = this.o.main(), local = this.o.local();
-    const r = await this.call('export_all', { tables: PULL_REPLACE.concat(PULL_MERGE), device: main.meta('device_id', '') });
+    const get = () => this.call('export_all', { tables: PULL_REPLACE.concat(PULL_MERGE), device: main.meta('device_id', '') });
+    const r = await (this.o.act ? this.o.act.run('pull', 'รับข้อมูลที่แก้บนเว็บ', get) : get());
     const T = (r.data && r.data.tables) || {};
     const write = {};
     PULL_REPLACE.forEach((n) => { if (T[n]) write[n] = { cols: T[n].cols, rows: toObjs(T[n]) }; });

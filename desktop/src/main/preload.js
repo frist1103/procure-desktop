@@ -8,6 +8,9 @@ contextBridge.exposeInMainWorld('api', {
   docInfo: call('docInfo'), docChooseRoot: call('docChooseRoot'), docOpenRoot: call('docOpenRoot'), docOpenLog: call('docOpenLog'), docSetPdf: call('docSetPdf'), docRefresh: call('docRefresh'), docActive: call('docActive'),
   mainInfo: call('mainInfo'), mainMigrate: call('mainMigrate'), mainHandover: call('mainHandover'), mainForceRelease: call('mainForceRelease'), backupNow: call('backupNow'), backupOpen: call('backupOpen'),
   updateState: call('updateState'), updateCheck: call('updateCheck'), updateDownload: call('updateDownload'), updateInstall: call('updateInstall'),
+  jobFolder: call('jobFolder'), activityList: call('activityList'), sysInfo: call('sysInfo'),
+  onActivity: (fn) => ipcRenderer.on('activity', (_e, a) => fn(a)),
+  onNotice: (fn) => ipcRenderer.on('notice', (_e, m) => fn(m)),
   onUpdate: (fn) => ipcRenderer.on('update', (_e, u) => fn(u)),
   onDocJob: (fn) => ipcRenderer.on('docjob', (_e, j) => fn(j)),
   onState: (fn) => ipcRenderer.on('state', (_e, s) => fn(s))

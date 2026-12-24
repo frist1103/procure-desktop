@@ -12,7 +12,7 @@
 <div id="busybar" class="busybar" hidden aria-hidden="true"></div>
 <header class="shell-top">
   <div class="brand">จัดซื้อพัสดุ <span id="envbar" class="envbar hidden" title="ข้อมูลในนี้เป็นข้อมูลทดสอบ">สนามทดสอบ</span></div>
-  <nav id="main-nav" class="mnav hidden"><button data-view="proc" aria-current="page">งานจัดซื้อ</button><button data-view="wish">คำขอจากครู<i id="wish-n" hidden></i></button><button data-view="reg">ทะเบียน</button></nav>
+  <nav id="main-nav" class="mnav hidden"><button data-view="proc" aria-current="page">งานจัดซื้อ</button><button data-view="doc">เอกสาร</button><button data-view="wish">คำขอจากครู<i id="wish-n" hidden></i></button><button data-view="reg">ทะเบียน</button></nav>
   <div class="right"><span id="sv" role="status"></span><button id="btn-settings" class="sbtn hidden">ตั้งค่า</button></div>
 </header>
 <div id="upd" class="sbanner info hidden"><span id="upd-msg"></span> <button id="upd-btn" class="sbtn primary">ติดตั้งตอนนี้</button><button id="upd-later" class="sbtn">ไว้ตอนปิดโปรแกรม</button></div>
@@ -120,17 +120,21 @@
   </section>
 
   <!-- หน้างานจัดซื้อ (web/job-ui.js) คำขอจากครู (web/brand-ui.js) ทะเบียน (web/reg-ui.js) -->
-  <main id="v-main" class="hidden"><section id="page-proc" class="page"></section><section id="page-wish" class="page pg" hidden></section>
+  <main id="v-main" class="hidden"><section id="page-proc" class="page"></section><section id="page-doc" class="page pg" hidden></section><section id="page-wish" class="page pg" hidden></section>
     <section id="page-reg" class="page" hidden><div id="reg-tabs" class="tabs2" role="tablist"></div><div id="page-vendor" class="pg"></div><div id="page-plan" class="pg" hidden></div><div id="page-brand" class="pg" hidden></div></section></main>
 </div>
 
+<footer id="stat" class="stat"><button type="button" id="stat-b" aria-expanded="false" aria-controls="stat-log" title="ดูบันทึกการทำงานของโปรแกรม"><i id="stat-i" aria-hidden="true"></i><span id="stat-t" role="status">พร้อมทำงาน</span></button></footer>
+<div id="stat-log" class="stat-log" role="dialog" aria-label="บันทึกการทำงานของโปรแกรม" hidden></div>
 <div id="toast" class="toast" hidden></div>
 <div id="notes" class="notes" aria-live="polite"></div>
 <script src="app-shim.js"></script>
+<script src="web/stat-ui.js"></script>
 <script src="web/thdate.js"></script>
 <script src="web/plan-ui.js"></script>
 <script src="web/brand-ui.js"></script>
 <script src="web/job-ui.js"></script>
+<script src="web/doc-ui.js"></script>
 <script src="web/reg-ui.js"></script>
 <script src="app.js"></script>
 </body>

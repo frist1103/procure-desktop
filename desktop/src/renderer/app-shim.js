@@ -25,7 +25,8 @@
     var key = name + ':' + JSON.stringify(args);
     if (inflight[key]) return inflight[key];
     pending++; bar();
-    var done = function () { delete inflight[key]; pending--; bar(); };
+    var tick = window.StatUI ? window.StatUI.call(name) : null;
+    var done = function () { delete inflight[key]; pending--; bar(); if (tick) tick(); };
     var p = window.api.proc(name, args).then(function (r) {
       done();
       if (!r.ok) { var e = new Error(r.error.message); e.code = r.error.code; throw e; }

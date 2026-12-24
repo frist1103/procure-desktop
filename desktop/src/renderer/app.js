@@ -54,10 +54,10 @@ async function loadRef() {
 A.refresh = () => loadRef().catch(() => {}); // หลังนำเข้ากิจกรรม โปรแกรมดึงข้อมูลให้แล้ว เหลือโหลดเข้าหน้าจอ
 
 // ---------- สลับหน้า: หน้าที่ออกไปยังอยู่ครบ (ที่เลื่อนไว้ ที่พิมพ์ค้างไว้) กลับมาเห็นทันที ----------
-let view = 'proc'; const PAGES = ['proc', 'wish', 'reg'];
+let view = 'proc'; const PAGES = ['proc', 'doc', 'wish', 'reg'];
 function setView(v) {
   view = v; settingsOpen = false; layout();
-  if (v === 'wish') window.BrandUI.show('wish'); else if (v === 'reg') window.RegUI.show(); else if (procShown) window.ProcUI.refresh();
+  if (v === 'doc') window.DocUI.show(); else if (v === 'wish') window.BrandUI.show('wish'); else if (v === 'reg') window.RegUI.show(); else if (procShown) window.ProcUI.refresh();
 }
 function layout() {
   const main = S.screen === 'main', scr = settingsOpen || S.screen === 'setup' ? 'setup' : S.screen === 'must_change' ? 'must' : S.screen;
@@ -71,6 +71,7 @@ function layout() {
   document.querySelectorAll('#main-nav button').forEach((b) => { if (b.dataset.view === view && !settingsOpen) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
   // ครั้งแรกที่ยังไม่มีลิงก์ หรือเปิดจากหน้าล็อกอิน: เห็นเฉพาะที่ใช้ได้
   $('set-day').hidden = !main; $('adm-in').hidden = !main; $('adm-db').hidden = !main; $('adm-doc').hidden = !main;
+  $('stat').hidden = !main; if (!main) window.StatUI.close();
   if (scr === 'setup' && !main) $('adm').open = true;
   $('set-h').textContent = S.screen === 'setup' ? 'ตั้งค่าครั้งแรก' : 'ตั้งค่า';
 }
@@ -99,6 +100,7 @@ function render(s) {
   const was = S.screen; S = s;
   if (!booted && s.screen === 'setup' && s.settings.gatewayUrl) return; // ยังเปิดไม่เสร็จ
   A.caps = { log: local(), addVendor: local(), addDept: local() };
+  const ro = !!s.readOnly && s.screen === 'main'; if (A.S.readOnly !== ro) { A.S.readOnly = ro; if (procShown) window.ProcUI.relock(); }
   layout();
   $('envbar').classList.toggle('hidden', s.settings.env !== 'test');
   $('who').textContent = s.user ? (s.user.display_name || s.user.username) : '';
@@ -110,7 +112,7 @@ function render(s) {
   $('oberr').classList.toggle('hidden', !errs.length);
   if (s.screen !== 'main') {
     if (s.error) showErr(s.error); else if (was !== s.screen) showErr('');
-    if (procShown) { procShown = false; window.ProcUI.reset(); view = 'proc'; }
+    if (procShown) { procShown = false; window.ProcUI.reset(); window.DocUI.reset(); view = 'proc'; }
     if (was !== s.screen && s.screen === 'login' && !settingsOpen) $('l-user').focus();
     return;
   }
@@ -303,7 +305,7 @@ const Notes = (() => {
   }
   function head(j) {
     if (j.phase === 'working') return ['⏳', 'กำลังทำเอกสาร…', 'ใช้งานต่อได้เลย เสร็จแล้วจะแจ้งตรงนี้'];
-    if (j.phase === 'word-ready') return ['📄', 'ไฟล์ Word พร้อมแล้ว', 'กำลังทำ PDF ต่อเบื้องหลัง…'];
+    if (j.phase === 'word-ready') return ['📄', 'ไฟล์ Word พร้อมแล้ว', 'กำลังทำ PDF' + (j.pdfAll ? ' ได้ ' + (j.pdfDone || 0) + ' จาก ' + j.pdfAll + ' ไฟล์' : ' ต่อเบื้องหลัง…')];
     if (j.phase === 'done') return ['✓', 'เอกสารพร้อมแล้ว', j.note];
     return ['⚠', 'ทำเอกสารไม่สำเร็จ', plainErr(j.error)];
   }
@@ -353,10 +355,11 @@ const Notes = (() => {
   }
   function onJob(j) {
     let c = cards[j.id];
+    if (j.phase === 'dropped') { working[j.id] = false; if (c) remove(j.id); return; } // ข้อมูลเปลี่ยนแล้ว มีชุดใหม่มาแทน
     working[j.id] = j.phase === 'working' || j.phase === 'word-ready';
     // เปิดงานนั้นอยู่: ผลขึ้นที่แผงขวาของงานแล้ว ไม่ต้องมีการ์ด (ยกเว้นรวมเล่ม ซึ่งได้ไฟล์แยก และเมื่อทำไม่สำเร็จ)
     const quiet = !c && j.phase !== 'error' && !(j.which === 'all' && j.phase === 'done') && window.ProcUI.isOpen(j.procId) && view === 'proc' && !settingsOpen;
-    if (quiet) { if (j.phase === 'done' || j.phase === 'word-ready') window.ProcUI.docsUpdated(j.procId, j.docs || {}, j.folderUrl); return; }
+    if (quiet) { if (j.phase === 'done' || j.phase === 'word-ready') window.ProcUI.docsUpdated(j.procId, j.docs || {}, j.folderUrl, j); return; }
     if (!c) {
       const el = document.createElement('div');
       c = cards[j.id] = { el, job: j };
@@ -368,11 +371,13 @@ const Notes = (() => {
     }
     c.job = j; draw(c); arm(c);
     // PDF เสร็จ: อัปเดตลิงก์ในแผงข้างถ้าเปิดงานนั้นอยู่
-    if (j.phase === 'done' && window.ProcUI && window.ProcUI.docsUpdated) window.ProcUI.docsUpdated(j.procId, j.docs || {}, j.folderUrl);
+    if ((j.phase === 'done' || j.phase === 'word-ready') && window.ProcUI && window.ProcUI.docsUpdated) window.ProcUI.docsUpdated(j.procId, j.docs || {}, j.folderUrl, j);
   }
   return { onJob, active: () => Object.values(working).some(Boolean) };
 })();
-window.api.onDocJob(Notes.onJob);
+window.api.onDocJob((j) => { Notes.onJob(j); if (j.phase === 'done' || j.phase === 'word-ready') window.DocUI.dirty(); });
+window.api.onNotice((m) => A.toast(m, true));
+A.openJob = (id, docs) => { setView('proc'); window.ProcUI.openJob(id, docs ? 0 : undefined); };
 
 window.api.onState(render);
 (async () => {

@@ -34,8 +34,8 @@ app.whenReady().then(async () => {
     await pick('#f-plan', 'ค่าย'); await wait(300); await shot('plan-over'); if (await js("!!document.querySelector('.modal')")) await js("document.querySelector('.modal .btns .primary').click()"); await wait(1200); ok(!!P().proc.project_id, 'เลือกกิจกรรมทีหลังได้ ' + P().proc.project_name);
   });
   await step('ของหลายรายการ', async () => {
-    await click('[data-top=what]'); const n0 = await js("document.querySelectorAll('.itw').length"); await click('[data-act=additem]'); await js("document.querySelectorAll('.item-desc')[" + n0 + "].setAttribute('data-kk','1')"); await type('[data-kk]', 'ของที่ไม่อยู่ในทะเบียน'); await js("document.activeElement.blur()"); await wait(1300);
-    ok(P().items.some((i) => i.description === 'ของที่ไม่อยู่ในทะเบียน'), 'พิมพ์ชื่อของเองได้'); await js("document.querySelectorAll('.itw details').forEach(d=>d.open=true)"); await js("document.querySelector('.itw').scrollIntoView()"); await shot('items-more');
+    await click('[data-top=what]'); if (!(await js("!!document.getElementById('ct-q')"))) await click('[data-act=cat]'); await type('#ct-q', 'ของที่ไม่อยู่ในทะเบียน'); await click('#ct-l .new'); await K.take('หมึก'); ok(await js("document.querySelectorAll('.itw').length>=2&&document.getElementById('ct-q').value==='หมึก'"), 'ในแฟ้มงานก็หยิบต่อเนื่องได้'); await click('.itw .tx'); await wait(1300);
+    ok(P().items.some((i) => i.description === 'ของที่ไม่อยู่ในทะเบียน'), 'พิมพ์ชื่อของเองได้'); await js("document.querySelector('.itw').scrollIntoView()"); await shot('items-more');
   });
   await step('ข้อความ TOR', async () => { await click('[data-top=text]'); await type('[data-sp=spec]', 'สเปกตัวอย่าง'); await js("[...document.querySelectorAll('[data-sp=background],[data-sp=objective]')].forEach(e=>{e.value='ข้อความตัวอย่าง';e.dispatchEvent(new Event('input',{bubbles:true}))})"); await wait(300); console.log('ok    ปุ่มหลัก: ' + await T('#act-main') + ' · ' + await js("[...document.querySelectorAll('.rw.no .rh')].map(e=>e.innerText.replace(/\\n/g,' ')).join(' / ')")); await shot('before-gen'); });
   await step('ทำเอกสารแล้วไปหน้าอื่น', async () => {

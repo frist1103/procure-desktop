@@ -34,14 +34,21 @@ function createWindow() {
   win.webContents.on('will-navigate', (e) => e.preventDefault());
 }
 
-/** เปิดไฟล์/โฟลเดอร์เอกสารในเครื่อง — เฉพาะที่อยู่ในโฟลเดอร์เอกสารของโปรแกรม และเป็น .docx/.pdf หรือโฟลเดอร์ */
-function openLocal(url) {
+// ไฟล์ที่เปิดจากโปรแกรมได้: เอกสารและภาพเท่านั้น (ไม่เปิดโปรแกรม สคริปต์ ทางลัด หรือไฟล์ที่มีมาโคร) — ชนิดอื่นพาไปที่โฟลเดอร์แทน
+const OPENABLE = /\.(docx?|pdf|xlsx?|pptx?|csv|txt|rtf|odt|jpe?g|png|gif|bmp|webp|heic|tiff?)$/i;
+let openPath = (p) => shell.openPath(p);
+const tell = (msg) => { if (win && !win.isDestroyed()) win.webContents.send('notice', msg); };
+/** เปิดไฟล์/โฟลเดอร์ในเครื่อง — เฉพาะที่อยู่ในโฟลเดอร์เอกสารของโปรแกรม เปิดไม่ได้ต้องบอกเหตุผล */
+async function openLocal(url) {
   try {
     const p = path.resolve(fileURLToPath(url));
     const root = path.resolve(client.docs.root());
     const inside = p === root || p.toLowerCase().startsWith(root.toLowerCase() + path.sep);
-    if (!inside || !fs.existsSync(p)) return;
-    if (fs.statSync(p).isDirectory() || /\.(docx|pdf)$/i.test(p)) shell.openPath(p);
+    if (!inside) return;
+    if (!fs.existsSync(p)) return tell('ไม่พบไฟล์นี้แล้ว อาจถูกย้าย ลบ หรือเปลี่ยนชื่อ กดทำเอกสารใหม่ได้จากหน้างาน');
+    if (!fs.statSync(p).isDirectory() && !OPENABLE.test(p)) return shell.showItemInFolder(p);
+    const err = await openPath(p);
+    if (err) tell('เปิดไม่ได้: เครื่องนี้ไม่มีโปรแกรมสำหรับเปิดไฟล์ชนิดนี้ หรือไฟล์ถูกใช้งานอยู่');
   } catch (e) { /* ลิงก์ไม่ถูกต้อง */ }
 }
 
@@ -64,8 +71,17 @@ function boot(opt) {
     pdf: opt.pdf,
     appVersion: require('../../package.json').version,
     onState: (s) => { if (win && !win.isDestroyed()) win.webContents.send('state', s); },
+    onActivity: (a) => { if (win && !win.isDestroyed()) win.webContents.send('activity', a); },
     onDocJob: (j) => { if (win && !win.isDestroyed()) win.webContents.send('docjob', j); }
   });
+  if (opt.openPath) openPath = opt.openPath;
+  handle('jobFolder', async (id) => {
+    const d = client.docs.jobFolder(client.proc.realId(id)), err = await openPath(d);
+    if (err) throw new Error('เปิดโฟลเดอร์ไม่ได้: ' + err);
+    return require('url').pathToFileURL(d).href;
+  });
+  handle('activityList', () => client.act.list());
+  handle('sysInfo', () => { const os = require('os'), gb = (n) => (n / 1073741824).toFixed(1); return { version: require('../../package.json').version, os: os.version() + ' ' + os.release(), cpu: (os.cpus()[0] || {}).model || '', ramAll: gb(os.totalmem()), ramFree: gb(os.freemem()) }; });
   handle('state', () => client.getState());
   handle('start', () => client.start().then(() => client.getState()));
   handle('saveSettings', (s) => client.saveSettings(s));
@@ -101,7 +117,7 @@ function boot(opt) {
     await client.saveSettings({ docRoot: r.filePaths[0] });
     return client.docs.root();
   });
-  handle('docOpenRoot', () => { const d = client.docs.root(); fs.mkdirSync(d, { recursive: true }); return shell.openPath(d); });
+  handle('docOpenRoot', () => { const d = client.docs.root(); fs.mkdirSync(d, { recursive: true }); return openPath(d); });
   handle('docOpenLog', () => {
     const f = client.docs.logFile();
     if (!fs.existsSync(f)) return 'none';

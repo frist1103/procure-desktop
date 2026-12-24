@@ -15,6 +15,7 @@ const { MainDb } = require('./maindb');
 const { Backups } = require('./backups');
 const { LocalGateway } = require('./local/local-gateway');
 const { RemoteLink } = require('./local/remote-link');
+const { Activity } = require('./activity');
 
 const HEARTBEAT_MS = 60 * 1000;
 const FULL_PULL_EVERY_MS = 5 * 60 * 1000;
@@ -38,14 +39,15 @@ class Client {
     this.onState = opt.onState || (() => {});
     this.nowMs = opt.now ? () => +opt.now() : undefined;
     this.gw = null; this.store = null; this.timer = null;
+    this.act = new Activity({ file: path.join(this.dataDir, 'logs', 'activity.log'), onChange: opt.onActivity });
     this.proc = new ProcApi(this);
-    this.docs = new Docs(this, { defaultRoot: opt.docRoot || '', pdf: opt.pdf, onJob: opt.onDocJob, appVersion: opt.appVersion, templateWait: opt.templateWait });
+    this.docs = new Docs(this, { defaultRoot: opt.docRoot || '', pdf: opt.pdf, onJob: opt.onDocJob, appVersion: opt.appVersion, templateWait: opt.templateWait, activity: this.act });
     this.state = { pending: 0, outboxErrors: [], screen: 'setup', online: null, lastSync: '', syncing: false, error: '', warning: '', user: null, env: '', serverVersion: '' };
     fs.mkdirSync(this.dataDir, { recursive: true });
     this.main = null;
     this.local = null; // ประตูในเครื่อง (เมื่อเครื่องนี้เป็นตัวหลักแล้ว)
     this.remote = new RemoteLink({ dataDir: this.dataDir, box: this.box, url: () => this.settings.gatewayUrl, fetch: this.fetch, allowLocal: this.allowLocal,
-      main: () => this.main, local: () => this.local, now: opt.now, onChange: () => this._set({}),
+      main: () => this.main, local: () => this.local, now: opt.now, act: this.act, onChange: () => this._set({}),
       onNotMain: () => this._markReleased({ by: 'web' }),
       onPulled: () => { if (this.store) this.sync().catch(() => {}); } });
     // สำรองในเครื่อง: ฐานหลักของเครื่อง + ฐานงานของผู้ใช้ที่ล็อกอินอยู่
@@ -108,7 +110,8 @@ class Client {
       : 'เครื่องนี้ส่งต่อเครื่องหลักไปเครื่องอื่นแล้ว ดูข้อมูลได้อย่างเดียว ถ้าจะใช้เครื่องนี้ทำงานต่อ ผู้ดูแลกด "รับกลับมาเป็นเครื่องหลัก" ที่ ตั้งค่า');
   }
   /** ส่งต่อเครื่องหลัก (ปุ่มที่เครื่องเดิม): ล็อกก่อน → ส่งสำเนาให้ครบ → ให้เว็บปลด (เทียบจำนวนแถว) → เครื่องนี้ดูได้อย่างเดียว */
-  async handoverRelease() {
+  handoverRelease() { return this.act.run('handover', 'ส่งต่อเครื่องหลักไปเครื่องอื่น', () => this._handoverRelease(), { long: true }); }
+  async _handoverRelease() {
     await this.ensureMain();
     if (!this.isLocal()) throw new GatewayError('NOT_LOCAL', 'เครื่องนี้ไม่ใช่เครื่องหลัก');
     if (!this.isAdmin()) throw new GatewayError('FORBIDDEN', 'ส่งต่อเครื่องหลักได้เฉพาะบัญชีผู้ดูแลระบบ');
@@ -217,7 +220,8 @@ class Client {
   _nowMs() { return this.nowMs ? this.nowMs() : Date.now(); }
   _backupNow(reason) {
     this._bkDirty = false; this._bkAt = this._nowMs();
-    try { return this.backups.snapshot(reason); } catch (e) { this._set({ warning: 'สำรองข้อมูลในเครื่องไม่ได้: ' + e.message }); return null; }
+    const a = this.act.start('backup', 'สำรองข้อมูลไว้ในเครื่อง');
+    try { const r = this.backups.snapshot(reason); if (r) a.ok(); else a.drop('ยังไม่มีข้อมูลให้สำรอง'); return r; } catch (e) { a.bad(e.message); this._set({ warning: 'สำรองข้อมูลในเครื่องไม่ได้: ' + e.message }); return null; }
   }
   isAdmin() { return !!(this.state.user && (this.state.user.roles || []).includes('admin')); }
 
@@ -235,7 +239,8 @@ class Client {
    * ย้ายข้อมูลทุกตารางจากเซิร์ฟเวอร์ลงฐานหลักของเครื่อง (ผู้ดูแลเท่านั้น · เซิร์ฟเวอร์ตรวจสิทธิ์ซ้ำ)
    * อ่านอย่างเดียวฝั่งเซิร์ฟเวอร์ · สำรองของเดิมในเครื่องก่อนแทนที่ · เทียบจำนวนแถวทุกตารางหลังรับ
    */
-  async migrateAll() {
+  migrateAll() { return this.act.run('migrate', 'ย้ายข้อมูลทุกตารางลงเครื่องนี้', () => this._migrateAll(), { long: true }); }
+  async _migrateAll() {
     if (!this.store) throw new GatewayError('NO_SESSION', 'ล็อกอินก่อน แล้วค่อยย้ายข้อมูล');
     await this.ensureMain();
     if (this.isLocal()) throw new GatewayError('ALREADY', 'เครื่องนี้เป็นตัวหลักอยู่แล้ว ข้อมูลในเครื่องใหม่กว่าเว็บ จึงไม่ย้ายทับ');
@@ -304,7 +309,7 @@ class Client {
     if (!d.must_change) { await this.sync(); this._startHeartbeat(); }
   }
 
-  backupNow() { const n = this.backups.snapshot('manual'); if (!n) throw new GatewayError('NOTHING', 'ยังไม่มีไฟล์ข้อมูลในเครื่องให้สำรอง'); return n; }
+  backupNow() { const a = this.act.start('backup', 'สำรองข้อมูลไว้ในเครื่อง'); let n; try { n = this.backups.snapshot('manual'); } catch (e) { a.bad(e.message); throw e; } if (!n) { a.drop('ยังไม่มีข้อมูลให้สำรอง'); throw new GatewayError('NOTHING', 'ยังไม่มีไฟล์ข้อมูลในเครื่องให้สำรอง'); } a.ok(); return n; }
 
   _gateway() {
     if (this._openLocal()) return this.local;
@@ -415,6 +420,7 @@ class Client {
   /** ดึงข้อมูล: ข้อมูลอ้างอิงเมื่อเลขเวอร์ชันเปลี่ยน + งานที่แก้ตั้งแต่ครั้งก่อน */
   async sync(opt) {
     if (!this.store || this.state.syncing) return null;
+    const act = this.act.start('sync', this.isLocal() ? 'อ่านข้อมูลในเครื่อง' : 'รับส่งข้อมูลกับเว็บ', { quiet: true });
     opt = opt || {};
     this._set({ syncing: true, error: '' });
     try {
@@ -435,13 +441,13 @@ class Client {
       this.store.save();
       this.backupAfterSave('sync'); // วันละครั้ง
       this.lastPullMs = Date.now();
-      this._set({ lastSync: now, syncing: false });
+      this._set({ lastSync: now, syncing: false }); act.ok(n && !this.isLocal() ? 'ได้ข้อมูลงาน ' + n + ' งาน' : '');
       this.docs.afterSync();
       // ปุ่ม "ส่งสำเนาขึ้นเว็บตอนนี้": ส่งทันที (ปกติส่งเองเบื้องหลังหลังบันทึก 15 วินาที)
       if (opt.push && this.isLocal()) { await this.remote.tick(false).catch(() => null); this._set({}); }
       return { received: n, ref: needRef };
     } catch (e) {
-      this._set({ syncing: false, error: e.sessionDead ? this.state.error : e.message });
+      this._set({ syncing: false, error: e.sessionDead ? this.state.error : e.message }); act.bad(e.message);
       if (e.offline) return null;
       throw e;
     }

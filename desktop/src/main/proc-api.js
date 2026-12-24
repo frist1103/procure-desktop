@@ -46,6 +46,8 @@ class ProcApi {
         if (!this.canWrite()) throw new GatewayError('FORBIDDEN', 'บัญชีนี้ออกเอกสารไม่ได้');
         return this.c.docs.generate(id, which, this.realId(id));
       },
+      apiProcStale: (id) => this.c.docs.staleForms(this.realId(id)),
+      apiDocIndex: () => this.c.docs.index(),
       apiProcUploadDocs: (id, keys) => {
         if (!this.canWrite()) throw new GatewayError('FORBIDDEN', 'บัญชีนี้ส่งเอกสารไม่ได้');
         if (this.realId(id).charAt(0) === 'L') throw new GatewayError('FAILED', 'งานนี้ยังไม่ได้ส่งขึ้นเซิร์ฟเวอร์ — กดดึงข้อมูลให้ส่งก่อน แล้วค่อยส่งเอกสาร');
@@ -113,11 +115,13 @@ class ProcApi {
     const vend = {};
     (this.ref().vendors || []).forEach((v) => { vend[v.vendor_id] = v.vendor_name + (v.branch ? ' สาขา ' + v.branch : ''); });
     const pend = this.pendingIds();
-    const rows = this.store.allProcs().map((d) => d.proc).filter((p) => !fy || String(p.fiscal_year) === String(fy) || !p.proc_no).map((p) => ({
+    const items = {};
+    const rows = this.store.allProcs().map((d) => { items[d.proc.proc_id] = (d.items || []).map((i) => i.description).filter(Boolean).join(' ').slice(0, 400); return d.proc; }).filter((p) => !fy || String(p.fiscal_year) === String(fy) || !p.proc_no).map((p) => ({
       proc_id: p.proc_id, fiscal_year: p.fiscal_year, proc_no: p.proc_no, status: p.status,
       subject: (pend.has(p.proc_id) ? '⏳ ' : '') + (p.subject || ''), vendor: vend[p.vendor_id] || '', total_amount: p.total_amount,
       request_date: p.request_date, tor_memo_date: p.tor_memo_date, updated_at: p.updated_at, updated_by: p.updated_by, folder_id: p.folder_id,
-      project_id: p.project_id, activity_name: p.activity_name, budget_amount: p.budget_amount // ใช้คิดงบคงเหลือของกิจกรรม
+      project_id: p.project_id, activity_name: p.activity_name, budget_amount: p.budget_amount, // ใช้คิดงบคงเหลือของกิจกรรม
+      created_at: p.created_at, project_name: p.project_name, items_text: items[p.proc_id] || '' // ค้นด้วยชื่อของหรือโครงการ
     })).sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at)));
     return { canCreate: this.canWrite(), rows, meta: opt.meta ? this.store.get('meta', null) : undefined };
   }
@@ -134,6 +138,9 @@ class ProcApi {
     if (local) {
       Object.keys(local).forEach((k) => { if (k.charAt(0) !== '_') out.docs[k] = local[k]; });
       if (local._folder) out.folderUrl = require('url').pathToFileURL(local._folder).href;
+      const st = this.c.docs.staleForms(p.proc_id); // ข้อมูลที่แก้หลังทำเอกสารกระทบแบบไหนบ้าง (รู้ได้แม้ปิดโปรแกรมไปแล้ว)
+      Object.keys(st).forEach((k) => { if (out.docs[k]) out.docs[k] = Object.assign({}, out.docs[k], { stale: st[k] }); });
+      Object.keys(out.docs).forEach((k) => { if (out.docs[k].keys) { out.docs[k] = Object.assign({}, out.docs[k]); delete out.docs[k].keys; } });
     }
     if (opt.log !== false) out.log = this.local() ? this.c.local.host.ctx.procLogOf_(p.proc_id) : [];
     if (opt.hist) out.hist = this.priceHistory();
@@ -188,7 +195,13 @@ class ProcApi {
     return p;
   }
 
+  /** ชื่องานสำหรับบันทึกการทำงาน */
+  jobName(p) { return '“' + ((p && p.subject) || 'งานที่ยังไม่มีชื่อ') + '”'; }
   async save(payload0) {
+    const n = ((payload0 || {}).proc || {}), isNew = !n.proc_id;
+    return this.c.act.run('save', (isNew ? 'สร้างงาน ' : 'บันทึกงาน ') + this.jobName(n), () => this._save(payload0));
+  }
+  async _save(payload0) {
     if (!this.canWrite()) throw new GatewayError('FORBIDDEN', 'บัญชีนี้ไม่มีสิทธิ์บันทึกงาน');
     const payload = this.fixIds(payload0);
     await this.flush();
@@ -217,6 +230,11 @@ class ProcApi {
     return { no: n, year, text: n + '/' + year };
   }
   async confirm(payload0, step) {
+    const n = { 2: 'ออกเลขที่ขอซื้อ', 3: 'ออกเลขคำสั่งตรวจรับ', 4: 'ยืนยันการตรวจรับ', 5: 'ยืนยันการเบิก' }[step] || 'ยืนยันขั้น ' + step;
+    return this.c.act.run('confirm', n + ' ' + this.jobName((payload0 || {}).proc), () => this._confirm(payload0, step),
+      { done: (r) => (!r.confirmed ? 'บันทึกแล้ว แต่ยังยืนยันไม่ได้' : Number(step) === 2 && r.proc.proc_no ? 'ได้เลขที่ ' + r.proc.proc_no + '/' + r.proc.fiscal_year : Number(step) === 3 && r.proc.inspect_order_no ? 'ได้เลข ' + r.proc.inspect_order_no : '') });
+  }
+  async _confirm(payload0, step) {
     if (!this.canWrite()) throw new GatewayError('FORBIDDEN', 'บัญชีนี้ไม่มีสิทธิ์ยืนยันขั้น');
     const payload = this.fixIds(payload0);
     await this.flush();
@@ -234,7 +252,8 @@ class ProcApi {
     return { proc, confirmed: false, missing: [OFFLINE_CONFIRM], queued: true };
   }
 
-  async voidJob(id, reason) {
+  async voidJob(id, reason) { return this.c.act.run('void', 'ยกเลิกงาน ' + this.jobName((this.store.getProc(this.realId(id)) || {}).proc), () => this._void(id, reason)); }
+  async _void(id, reason) {
     const r = await this.c._guard(() => this.gw.call('void', { proc_id: this.realId(id), reason }));
     const d = this.store.getProc(r.data.proc_id) || {};
     d.proc = r.data; this.store.putProc(d); this.store.save();

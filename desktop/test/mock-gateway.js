@@ -22,7 +22,7 @@ function createMock() {
     vendors: compact(st.vendors || [{ vendor_id: 'V1', vendor_name: 'ร้านทดสอบ', branch: '' }], ['vendor_id', 'vendor_name', 'branch', 'province']),
     departments: compact(st.depts || [{ dept_id: 'D1', dept_name: 'วิชาการ', dept_type: 'กลุ่มงาน' }], ['dept_id', 'dept_name', 'dept_type']),
     forms: compact(st.forms || [{ form_key: 'F04', form_name: 'รายงานขอซื้อ' }], ['form_key', 'form_name']), projects: compact(st.projects || [], ['project_id', 'project_name', 'activity_name', 'fiscal_year', 'budget_amount', 'admin_group', 'responsible_unit', 'budget_source', 'buy_month', 'rationale', 'objectives', 'owner_person_id']),
-    signers: compact([], ['sign_key', 'sign_label', 'person_id']), categories: compact([], ['cat_code', 'cat_name', 'type']), items: compact(st.items || [], ['item_code', 'cat_code', 'item_name', 'unit']),
+    signers: compact([], ['sign_key', 'sign_label', 'person_id']), categories: compact(st.cats || [], ['cat_code', 'cat_name', 'type']), items: compact(st.items || [], ['item_code', 'cat_code', 'item_name', 'unit']),
     personnel: compact(st.people || [{ person_id: 'P1', full_name: 'ครูทดสอบ หนึ่ง' }], ['person_id', 'full_name', 'staff_type', 'position', 'position_title', 'dept', 'status']) });
   const meta = require('./fixtures/meta.json'); // กฎจริงของเซิร์ฟเวอร์ 0.4.2 (สร้างจาก Procure.gs)
   st.counter = { PROC: 18, INSPECT: 19 };
@@ -134,7 +134,7 @@ function createMock() {
         const keep = { proc_id: d.proc.proc_id, status: d.proc.status, proc_no: d.proc.proc_no, inspect_order_no: d.proc.inspect_order_no, fiscal_year: d.proc.fiscal_year };
         d.items = (pl.items || []).filter((i) => i.description).map((i, n) => Object.assign({}, i, { proc_id: keep.proc_id, line_no: n + 1, amount: (Number(i.qty) || 0) * (Number(i.unit_price) || 0) }));
         d.specs = pl.specs || []; d.committees = pl.committees || []; d.quotes = pl.quotes || [];
-        d.proc = Object.assign({}, src, keep, { total_amount: d.items.reduce((a, i) => a + i.amount, 0), rev: Number(d.proc.rev || 0) + 1, updated_at: stamp(st.now), updated_by: 'app:' + s.username });
+        d.proc = Object.assign({}, src, keep, { total_amount: d.items.reduce((a, i) => a + i.amount, 0), rev: Number(d.proc.rev || 0) + 1, updated_at: stamp(st.now), created_at: keep.created_at || d.proc.created_at || stamp(st.now), updated_by: 'app:' + s.username });
         if (a === 'save') return { ok: true, data: d.proc };
         const step = Number(req.step);
         if (step === 2) {
