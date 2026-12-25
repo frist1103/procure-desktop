@@ -4,7 +4,7 @@
   var A = window.App, $ = A.$, esc = A.esc;
   var TAB = '', Q = '';
   var TABS = [['item', 'พัสดุ', 'a'], ['vendor', 'ร้านค้า', 'a'], ['plan', 'กิจกรรมของแผนงาน', 'b'], ['brand', 'ยี่ห้อและราคา', 'b']];
-  function items() { return !(A.caps && A.caps.addItem === false); } // ทะเบียนพัสดุมีเมื่อเครื่องเป็นตัวหลัก
+  function items() { return !(A.caps && A.caps.addItem === false) || !!A.S.view; } // ทะเบียนพัสดุมีเมื่อเครื่องเป็นตัวหลัก
   function tabs() { return TABS.filter(function (t) { return t[0] !== 'item' || items(); }); }
   function addr(v) { return [v.address, v.subdistrict ? 'ต.' + v.subdistrict : '', v.district ? 'อ.' + v.district : '', v.province ? 'จ.' + v.province : '', v.postcode].filter(Boolean).join(' '); }
   function can(x) { return !(A.caps && A.caps[x] === false) && (A.has('officer') || A.has('head') || A.has('admin')); }
@@ -16,7 +16,7 @@
         return '<tr><td><b>' + A.link('vendor', v.vendor_id, v.vendor_name) + '</b>' + (v.branch ? '<div class="muted small">สาขา ' + esc(v.branch) + '</div>' : '') + '</td><td>' + esc(addr(v) || '-') + '</td><td>' + esc(v.phone || '-') + '</td><td>' + esc(v.tax_id || '-') + '</td><td class="end">' + (can('addVendor') ? '<button type="button" class="btn small" data-v="' + esc(v.vendor_id) + '">แก้ไข</button>' : '') + '</td></tr>';
       }).join('') + '</tbody></table>' : '<p class="muted">' + (q ? 'ไม่พบร้านค้านี้' : 'ยังไม่มีร้านค้าในทะเบียน') + '</p>');
     var a = document.activeElement, p = a && a.id === 'vd-q' ? a.selectionStart : -1, sc = root.scrollTop;
-    root.innerHTML = html; root.scrollTop = sc; if (p >= 0) { $('vd-q').focus(); $('vd-q').setSelectionRange(p, p); }
+    root.innerHTML = (A.S.draftMode ? A.viewNote(true) : '') + html; root.scrollTop = sc; if (p >= 0) { $('vd-q').focus(); $('vd-q').setSelectionRange(p, p); }
   }
   var bound = false;
   function bind() {

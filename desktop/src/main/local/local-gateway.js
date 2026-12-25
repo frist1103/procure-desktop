@@ -10,6 +10,7 @@ const { GatewayError } = require('../gateway');
 const { GasHost, thStamp } = require('./gas-host');
 const { PlanSync } = require('./plan-sync');
 const { DbAdmin } = require('../dbadmin');
+const accounts = require('./accounts');
 
 const ITER = 2000;           // เท่ากับเว็บ (AUTH.ITER) เพื่อให้รหัสเดียวกันใช้ได้ทั้งสองที่
 const MIN_PW = 8;
@@ -24,7 +25,7 @@ const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const STOCK_OPS = { all: ['apiStockAll'], card: ['apiStockCard'], cards: ['apiStockCards'], docs: ['apiStockDocs'], doc: ['apiStockDoc'], job: ['apiStockJob'], opening_get: ['apiStockOpeningGet'], file: ['apiStockFile'], assets: ['apiAssetAll'], asset: ['apiAssetGet'], people: ['apiStockPeople'], person: ['apiStockPersonCard'], history_check: ['apiStockHistory'],
   start: ['apiStockStart', 1], opening: ['apiStockOpening', 1], post_job: ['apiStockPostJob', 1], receive: ['apiStockReceive', 1], issue: ['apiStockIssue', 1], adjust: ['apiStockAdjust', 1], void: ['apiStockVoid', 1], item: ['apiStockItemSave', 1],
   asset_add: ['apiAssetAdd', 1], asset_edit: ['apiAssetEdit', 1], asset_move: ['apiAssetMove', 1], asset_status: ['apiAssetStatus', 1], asset_kind: ['apiAssetKindSave', 1], asset_import: ['apiAssetImport', 1],
-  history: ['apiStockHistory', 1], history_undo: ['apiStockHistoryUndo', 1] };
+  history: ['apiStockHistory', 1], history_undo: ['apiStockHistoryUndo', 1], price_check: ['apiItemOldPrices'], price_import: ['apiItemOldPrices', 1], price_undo: ['apiItemOldPricesUndo', 1] };
 
 const pbkdf2 = (pw, saltB64, iter) => crypto.pbkdf2Sync(Buffer.from(String(pw), 'utf8'), Buffer.from(String(saltB64 || ''), 'base64'), Number(iter) || ITER, 32, 'sha256').toString('base64');
 const sha = (s) => crypto.createHash('sha256').update(String(s)).digest('base64');
@@ -111,14 +112,16 @@ class LocalGateway {
   }
 
   login(username, password, device) {
-    const u = String(username || '').trim().toLowerCase();
+    const u = accounts.norm(username);
     const bad = (x) => err('BAD_LOGIN', 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง' + (x || ''));
     const row = this._userRow(u);
     if (!row || !truthy(row.active === '' ? 'TRUE' : row.active)) { pbkdf2(password, 'AAAA', ITER); throw bad(); }
-    const now = this.now();
-    if (row.locked_until && stampMs(row.locked_until) > now) throw err('LOCKED', 'บัญชีถูกล็อกชั่วคราวถึง ' + String(row.locked_until).substring(11, 16) + ' น. เพราะกรอกรหัสผ่านผิดหลายครั้ง');
+    const now = this.now(), always = accounts.isAlways(row);
+    if (always) this._waitCheck(u, now);
+    else if (row.locked_until && stampMs(row.locked_until) > now) throw err('LOCKED', 'บัญชีถูกล็อกชั่วคราวถึง ' + String(row.locked_until).substring(11, 16) + ' น. เพราะกรอกรหัสผ่านผิดหลายครั้ง');
     if (!row.pw_hash || !safeEq(pbkdf2(password, row.pw_salt, row.pw_iter), row.pw_hash)) {
       const f = Number(row.failed_count || 0) + 1;
+      if (always) { this._waitAdd(u, now); throw bad(); }
       if (f >= MAX_FAIL) {
         this._write(() => this.host.update('AppUsers', row._row, { failed_count: 0, locked_until: thStamp(now + LOCK_MIN * 60000) }));
         throw err('LOCKED', 'กรอกรหัสผ่านผิด ' + MAX_FAIL + ' ครั้ง บัญชีถูกล็อก ' + LOCK_MIN + ' นาที (หรือใช้รหัสกู้คืนที่ "ลืมรหัสผ่าน")');
@@ -126,8 +129,42 @@ class LocalGateway {
       this._write(() => this.host.update('AppUsers', row._row, { failed_count: f }));
       throw bad(' (เหลืออีก ' + (MAX_FAIL - f) + ' ครั้งก่อนถูกล็อก)');
     }
+    if (always) this._waitClear(u);
     this._write(() => this.host.update('AppUsers', row._row, { failed_count: 0, locked_until: '', last_login: this.stamp() }));
     return this._newSession(row, device);
+  }
+
+  // บัญชีที่เข้าได้เสมอ: ผิดหลายครั้งให้รอ ไม่ล็อก (ผิดครั้งที่ 5 รอ 5 วินาที แล้วเพิ่มเท่าตัว สูงสุด 60 วินาที เหมือนเว็บ)
+  _waits() { return this.main.meta('always_wait', {}) || {}; }
+  _waitCheck(u, now) { const w = this._waits()[u], left = w ? Math.ceil((w.until - now) / 1000) : 0; if (left > 0 && left <= 60) throw Object.assign(err('WAIT', 'กรอกรหัสผ่านผิดหลายครั้ง รออีก ' + left + ' วินาที แล้วลองใหม่'), { wait: left }); }
+  _waitAdd(u, now) { const a = this._waits(), n = ((a[u] || {}).n || 0) + 1; a[u] = { n, until: n >= MAX_FAIL ? now + Math.min(60, 5 * Math.pow(2, n - MAX_FAIL)) * 1000 : 0 }; this.main.setMeta('always_wait', a); this.main.save(); }
+  _waitClear(u) { const a = this._waits(); if (a[u]) { delete a[u]; this.main.setMeta('always_wait', a); } }
+
+  /** เครื่องนี้ตรวจรหัสผ่านของบัญชีนี้เองได้ไหม */
+  known(username) { const r = this._userRow(accounts.norm(username)); return !!(r && r.pw_hash); }
+  /** สร้างบัญชีจากหน้าเข้าสู่ระบบ: ได้สิทธิ์เจ้าหน้าที่พัสดุเท่านั้น ส่งขึ้นเว็บเมื่อมีอินเทอร์เน็ต */
+  userAdd(o) {
+    const u = accounts.norm(o.username), n = String(o.display_name || '').replace(/\s+/g, ' ').trim();
+    if (!accounts.NAME_RE.test(u)) throw err('BAD_NAME', 'ชื่อผู้ใช้ใช้ตัวอักษรภาษาอังกฤษ ตัวเลข จุด ขีด หรือขีดล่าง 3 ถึง 32 ตัว และขึ้นต้นด้วยตัวอักษรหรือตัวเลข');
+    if (!n) throw err('EMPTY', 'ยังไม่ได้ระบุชื่อและนามสกุล'); if (n.length > 100) throw err('LONG', 'ชื่อยาวเกิน 100 ตัวอักษร');
+    if (this._userRow(u)) throw err('TAKEN', 'มีบัญชีชื่อผู้ใช้ ' + u + ' อยู่แล้ว กรุณาใช้ชื่ออื่น');
+    this._checkPw(o.password); if (String(o.password).toLowerCase() === u) throw err('WEAK_PASSWORD', 'รหัสผ่านต้องไม่เหมือนชื่อผู้ใช้');
+    const at = this.stamp();
+    this._write(() => {
+      this.host.append('AppUsers', [{ username: u, display_name: n, roles: 'officer', active: 'TRUE', must_change: 'FALSE', failed_count: 0, created_by: 'หน้าเข้าสู่ระบบ', created_at: at, updated_at: at, origin_id: crypto.randomBytes(8).toString('hex'), origin_device: this.main.meta('device_id', '') }]);
+      this._setPassword(this._userRow(u), o.password); const w = this.main.meta('acc_wait', {}) || {}; w[u] = { at }; this.main.setMeta('acc_wait', w);
+    });
+    return { username: u };
+  }
+  /** ชื่อผู้ใช้ซ้ำกับคนอื่นบนเว็บ: เจ้าของบัญชีเลือกชื่อใหม่ */
+  userRename(from, to) {
+    const u = accounts.norm(to), row = this._userRow(from); if (!row) throw err('NOT_FOUND', 'ไม่พบบัญชี ' + from);
+    if (!accounts.NAME_RE.test(u)) throw err('BAD_NAME', 'ชื่อผู้ใช้ใช้ตัวอักษรภาษาอังกฤษ ตัวเลข จุด ขีด หรือขีดล่าง 3 ถึง 32 ตัว'); if (this._userRow(u)) throw err('TAKEN', 'มีบัญชีชื่อผู้ใช้ ' + u + ' อยู่แล้ว กรุณาใช้ชื่ออื่น');
+    this._write(() => {
+      this.host.update('AppUsers', row._row, { username: u }); const ss = this._sessions(); Object.keys(ss).forEach((k) => { if (ss[k].username === from) ss[k].username = u; }); this.main.setMeta('sessions', ss);
+      ['acc_wait', 'recovery', 'name_wait'].forEach((k) => { const m = this.main.meta(k, {}) || {}; if (k === 'acc_wait') m[from] = { at: this.stamp() }; if (m[from]) { m[u] = m[from]; delete m[from]; this.main.setMeta(k, m); } });
+    });
+    return { username: u };
   }
 
   _newSession(row, device) {
@@ -150,7 +187,7 @@ class LocalGateway {
 
   _setPassword(row, pw, extra) {
     const salt = crypto.randomBytes(32).toString('base64');
-    this.host.update('AppUsers', row._row, Object.assign({ pw_salt: salt, pw_iter: ITER, pw_hash: pbkdf2(pw, salt, ITER), failed_count: 0, locked_until: '', updated_at: this.stamp() }, extra || {}));
+    this.host.update('AppUsers', row._row, Object.assign({ pw_salt: salt, pw_iter: ITER, pw_hash: pbkdf2(pw, salt, ITER), failed_count: 0, locked_until: '', updated_at: this.stamp(), pw_at: this.stamp() }, extra || {}));
   }
   _checkPw(pw) {
     pw = String(pw || '');
@@ -164,8 +201,16 @@ class LocalGateway {
     this._checkPw(newPw);
     if (String(newPw) === String(oldPw)) throw err('WEAK_PASSWORD', 'รหัสใหม่ต้องไม่ซ้ำรหัสเดิม');
     if (!safeEq(pbkdf2(oldPw, row.pw_salt, row.pw_iter), row.pw_hash)) throw err('BAD_LOGIN', 'รหัสผ่านเดิมไม่ถูกต้อง');
+    if (truthy(row.must_change)) { const m = this.main.meta('temp_used', {}) || {}; m[row.username] = sha(row.username + ':' + oldPw); this.main.setMeta('temp_used', m); } // รหัสชั่วคราวใช้ได้ครั้งเดียว
     this._write(() => this._setPassword(row, newPw, { must_change: 'FALSE' }));
     return { changed: true };
+  }
+
+  /** รหัสชั่วคราวที่เว็บยืนยันแล้ว (ผู้ดูแลกดรีเซ็ต): ตั้งให้บัญชีในเครื่อง ปลดล็อก และบังคับตั้งรหัสใหม่ · เรียกจาก client._webReset เท่านั้น */
+  webReset(username, pw) {
+    const row = this._userRow(accounts.norm(username));
+    if (!row || !truthy(row.active === '' ? 'TRUE' : row.active) || (this.main.meta('temp_used', {}) || {})[row.username] === sha(row.username + ':' + pw)) return { ok: false };
+    this._write(() => this._setPassword(row, pw, { must_change: 'TRUE' })); return { ok: true };
   }
 
   /** ชื่อที่แสดง: จำชื่อบนเว็บก่อนแก้ไว้ (name_wait) เพื่อไม่ให้รอบดึงข้อมูลเขียนทับจนกว่าเว็บจะรับชื่อใหม่ */
@@ -193,7 +238,7 @@ class LocalGateway {
 
   /** ลืมรหัสผ่าน: ชื่อผู้ใช้ + รหัสกู้คืน → ตั้งรหัสใหม่ (รหัสกู้คืนใช้ได้ครั้งเดียว แล้วออกใหม่ให้ทันที) */
   recover(username, code, newPw) {
-    const u = String(username || '').trim().toLowerCase();
+    const u = accounts.norm(username);
     const row = this._userRow(u);
     const rec = (this.main.meta('recovery', {}) || {})[u];
     const ok = row && rec && safeEq(pbkdf2(normCode(code), rec.salt, rec.iter), rec.hash);
@@ -223,6 +268,7 @@ class LocalGateway {
 
   async _dispatch(action, p) {
     if (action === 'login') return this.login(p.username, p.password, p.device);
+    if (action === 'web_reset') return this.webReset(p.username, p.password);
     if (action === 'recover') return this.recover(p.username, p.code, p.new_password);
     const tok = p.token !== undefined ? p.token : this.token;
     const { row, session } = this._auth(tok);
@@ -260,6 +306,7 @@ class LocalGateway {
         const fn = STOCK_OPS[String(p.op || '')], a = (p.args || []).slice(0, 2);
         if (!fn) throw err('UNKNOWN_ACTION', 'ไม่รู้จักคำสั่ง stock "' + p.op + '"');
         if (p.op === 'history_check') return run(fn[0], [Object.assign({}, a[0], { commit: false })]); // ตรวจอย่างเดียว
+        if (p.op === 'price_check' || p.op === 'price_import') a[0] = Object.assign({}, a[0], { commit: p.op === 'price_import' }); // ราคาจากระบบเดิม
         return fn[1] ? write(fn[0], a) : run(fn[0], a);
       }
       case 'plan': return this.plan(String(p.op || ''), (p.args || []).slice(0, 2), run, write, row);
@@ -267,6 +314,20 @@ class LocalGateway {
       case 'doc_assets': case 'upload': return this._remote(action, p);
       default: throw err('UNKNOWN_ACTION', 'ไม่รู้จักคำสั่ง ' + action);
     }
+  }
+
+  /** เครื่องที่ไม่ใช่เครื่องหลัก: อ่านทะเบียนและฐานข้อมูลจากสำเนา ไม่ให้บันทึก */
+  async view(action, p, user) {
+    const no = () => err('NOT_MAIN_PC', 'เครื่องนี้ดูข้อมูลส่วนนี้ได้อย่างเดียว บันทึกได้ที่เครื่องหลัก'), h = this.host, op = String(p.op || ''), a = (p.args || []).slice(0, 2); if (!user) throw err('NO_TOKEN', 'ต้องเข้าสู่ระบบก่อน');
+    h.setUser({ username: user.username, display_name: user.display_name, person_id: user.person_id, roles: (user.roles || []).join(',') });
+    try {
+      if (action === 'stock') { const fn = STOCK_OPS[op]; if (!fn || (fn[1] && op !== 'history')) throw no(); if (op === 'history') throw no(); const r = h.ctx.gwUnwrap_(h.api(fn[0], op === 'history_check' ? [Object.assign({}, a[0], { commit: false })] : a)); if (r && r.canWrite) r.canWrite = false; return r; }
+      if (action === 'item') { if (op !== 'all') throw no(); const r = h.ctx.gwUnwrap_(h.api('apiItemAll', [])); if (r && r.canWrite) r.canWrite = false; return r; }
+      if (action === 'brand' && op === 'all') { const r = h.ctx.gwUnwrap_(h.api('apiBrandAll', [])); r.canWrite = false; return r; }
+      if (action === 'plan' && op === 'overview') return Object.assign(h.ctx.gwUnwrap_(h.api('apiPlanOverview', [])), { canImport: false, canSet: false, local: true, sync: null, waiting: 0 });
+      if (action === 'db') { if (['tables', 'list', 'history', 'xlsx'].indexOf(op) < 0) throw no(); return this.db(op, a[0] || {}, { username: user.username, roles: (user.roles || []).join(',') }); }
+      throw no();
+    } catch (e) { throw e instanceof GatewayError ? e : err(e.gwCode || 'FAILED', e.message); } finally { this._rollback(); }
   }
 
   async _remote(action, p) {
@@ -310,6 +371,8 @@ class LocalGateway {
     }
   }
 
+  /** งานทั้งหมดจากสำเนาในเครื่อง (เครื่องที่ไม่ใช่เครื่องหลัก) */
+  jobs() { this.host.setUser({ username: 'view', display_name: '', roles: 'officer' }); try { return this.pullData('', { ref: false }).procs; } finally { this._rollback(); } }
   /** เหมือน gwPull_ ของเว็บ: งานที่แก้หลัง since + ข้อมูลอ้างอิง */
   pullData(since, include) {
     const h = this.host, c = h.ctx;

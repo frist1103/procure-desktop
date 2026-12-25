@@ -84,7 +84,7 @@ function apiBrandAll() {
   return api_(function () {
     prefetch_(BRAND_TABLES);
     var me = requireRole_(APP.ROLES);
-    return { brands: readAll_('ItemBrand').map(function (r) { var o = procClean_(r); if (!me.isStaff) { delete o.created_by; delete o.updated_by; } return o; }), bought: brandBought_(), wishes: wishRows_(me), canWrite: hasRole_(me, BRAND_WRITE), isStaff: me.isStaff, me: { name: me.name, email: me.email } };
+    return { brands: readAll_('ItemBrand').filter(function (r) { return !itemOldRow_(r); }).map(function (r) { var o = procClean_(r); if (!me.isStaff) { delete o.created_by; delete o.updated_by; } return o; }), bought: brandBought_(), wishes: wishRows_(me), canWrite: hasRole_(me, BRAND_WRITE), isStaff: me.isStaff, me: { name: me.name, email: me.email } };
   });
 }
 

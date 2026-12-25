@@ -24,10 +24,10 @@
     var h;
     if (VIEW === 'his') h = '<div class="db-t"><h2>ประวัติการแก้ไข</h2><span class="muted small">เฉพาะที่แก้จากหน้าฐานข้อมูล 100 รายการล่าสุด</span></div>';
     else {
-      var can = D && D.own === 'edit' && !A.S.readOnly;
+      var can = D && D.own === 'edit' && !A.S.readOnly && A.S.isLocal;
       h = '<div class="db-t"><h2>' + esc(D ? D.label : '') + '</h2><input class="search" id="db-q" type="search" placeholder="ค้นหาในตารางนี้" aria-label="ค้นหาในตารางนี้" value="' + esc(Q) + '"><span class="sp"></span>' +
         (can ? '<button type="button" class="btn" id="db-e" aria-pressed="' + EDIT + '">' + (EDIT ? 'ปิดการแก้ไข' : 'แก้ไขข้อมูล') + '</button>' : '') + '<button type="button" class="btn" id="db-x">ส่งออก Excel</button><button type="button" class="btn ghost" id="db-xa">ส่งออกทุกตาราง</button></div>' +
-        (D && D.note ? '<p class="db-n">' + esc(D.note) + '</p>' : EDIT && can ? '<p class="db-n on">เปิดการแก้ไขอยู่ ดับเบิลคลิกช่องพื้นขาวเพื่อแก้ ช่องสีเทาเป็นรหัสหรือค่าที่โปรแกรมคำนวณ แก้จากหน้านี้ไม่ได้ · โปรแกรมสำรองข้อมูลก่อนแก้ทุกครั้ง และย้อนกลับได้ที่ <button type="button" class="lnk" data-his>ประวัติการแก้ไข</button></p>' : '');
+        (!A.S.isLocal ? '<p class="db-n">' + A.viewText() + '</p>' : D && D.note ? '<p class="db-n">' + esc(D.note) + '</p>' : EDIT && can ? '<p class="db-n on">เปิดการแก้ไขอยู่ ดับเบิลคลิกช่องพื้นขาวเพื่อแก้ ช่องสีเทาเป็นรหัสหรือค่าที่โปรแกรมคำนวณ แก้จากหน้านี้ไม่ได้ · โปรแกรมสำรองข้อมูลก่อนแก้ทุกครั้ง และย้อนกลับได้ที่ <button type="button" class="lnk" data-his>ประวัติการแก้ไข</button></p>' : '');
     }
     var a = document.activeElement, p = a && a.id === 'db-q' ? a.selectionStart : -1; $('db-h').innerHTML = h; if (p >= 0 && $('db-q')) { $('db-q').focus(); $('db-q').setSelectionRange(p, p); }
   }
@@ -67,7 +67,7 @@
   // ---------- แก้ทีละช่อง ----------
   function edit(y, x) {
     var c = D.cols[x], t = td(y, x); if (!t || ED) return;
-    if (!EDIT) { if (D.own === 'edit' && !A.S.readOnly) toast('กด “แก้ไขข้อมูล” ก่อน จึงจะแก้ไขได้'); return; }
+    if (!EDIT) { if (D.own === 'edit' && !A.S.readOnly && A.S.isLocal) toast('กด “แก้ไขข้อมูล” ก่อน จึงจะแก้ไขได้'); return; }
     if (!c.edit) { toast('ช่อง “' + c.th + '” แก้จากหน้านี้ไม่ได้ เพราะเป็นรหัส สถานะ หรือค่าที่โปรแกรมคำนวณ'); return; }
     var v = show1(c, D.rows[y][x]), long = !Array.isArray(c.edit) && c.edit.charAt(0) === 't' && (v.length > 40 || /^(text|rationale|objectives|reason|note|spec|address)$/.test(c.k)), r = t.getBoundingClientRect(), g = $('db-g').getBoundingClientRect(), el;
     if (Array.isArray(c.edit)) { el = document.createElement('select'); el.innerHTML = (c.edit.indexOf(v) < 0 ? '<option value="' + esc(v) + '">' + esc(v || '(ว่าง)') + '</option>' : '') + c.edit.map(function (o) { return '<option' + (o === v ? ' selected' : '') + '>' + esc(o) + '</option>'; }).join(''); }
@@ -118,7 +118,7 @@
     });
   }
   function show() {
-    if (!A.S.isLocal) { $('page-db').innerHTML = '<p class="dx-e" style="padding:30px">หน้าฐานข้อมูลใช้ได้เมื่อเครื่องนี้เป็นเครื่องหลัก ย้ายข้อมูลลงเครื่องได้ที่ ตั้งค่า › ข้อมูลในเครื่อง</p>'; return; }
+    if (!A.S.isLocal && !A.S.view) { $('page-db').innerHTML = '<p class="dx-e" style="padding:30px">เครื่องนี้ยังไม่มีสำเนาฐานข้อมูล เชื่อมต่ออินเทอร์เน็ตแล้วกด “อัปเดตข้อมูล” ที่ ตั้งค่า › เครื่องหลักและการออกเลข</p>'; return; }
     frame();
     tables().then(function () { if (VIEW === 'his') return history(); if (!NAME) NAME = 'Procurement'; return load(true); }).catch(bad);
   }

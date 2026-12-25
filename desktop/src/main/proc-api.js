@@ -48,6 +48,7 @@ class ProcApi {
         if (!this.canWrite()) throw new GatewayError('FORBIDDEN', 'บัญชีนี้จัดทำเอกสารไม่ได้');
         return this.c.docs.generate(id, which, this.realId(id));
       },
+      apiMachine: (op, a) => this.machine(op, a || {}),
       apiProcStale: (id) => this.c.docs.staleForms(this.realId(id)),
       apiProcUploadDocs: (id, keys) => {
         if (!this.canWrite()) throw new GatewayError('FORBIDDEN', 'บัญชีนี้ส่งเอกสารไม่ได้');
@@ -70,6 +71,20 @@ class ProcApi {
 
   local() { return this.c.isLocal && this.c.isLocal(); }
 
+  /** เครื่องที่ไม่ใช่เครื่องหลัก: ทะเบียนทุกอย่างอ่านจากสำเนาในเครื่อง ไม่ต้องใช้อินเทอร์เน็ต บันทึกได้ที่เครื่องหลัก */
+  other() { return !!(this.c.machine && this.c.machine.draftMode()); }
+
+  /** งานจากเครื่องอื่นและคำขอซื้อที่เครื่องหลักรับมา */
+  async machine(op, a) {
+    const M = this.c.machine;
+    if (op === 'late') return { list: M.lateList(), requests: M.requests(), at: (M.in || {}).at || '' };
+    if (!this.canWrite()) throw new GatewayError('FORBIDDEN', 'บัญชีนี้ทำรายการนี้ไม่ได้');
+    if (op === 'late_take') return M.lateTake(a.id); if (op === 'late_return') return M.draftReturn(a.id, a.reply);
+    if (op === 'request_take') return M.request('take', a.id, { proc_id: this.realId(a.proc_id) }); if (op === 'request_return') return M.request('return', a.id, { reply: a.reply });
+    if (op === 'refresh') { await M.inbox(true); return { list: M.lateList(), requests: M.requests(), at: (M.in || {}).at || '' }; }
+    throw new GatewayError('UNKNOWN_ACTION', 'ไม่รู้จักคำสั่ง ' + op);
+  }
+
   /** ประวัติของงาน: เครื่องเป็นตัวหลัก → อ่านในเครื่อง */
   async log(id) {
     if (!this.local()) throw new GatewayError('NOT_YET', 'ประวัติของงานดูได้ในเว็บไปก่อน (โปรแกรมยังดึงประวัติไม่ได้)');
@@ -87,6 +102,7 @@ class ProcApi {
 
   /** กิจกรรมจากแผนงาน: ตรวจและบันทึกที่เซิร์ฟเวอร์ (ต้องออนไลน์) แล้วดึงรายชื่อกิจกรรมใหม่ลงเครื่อง */
   async plan(op, args) {
+    if (this.other() && this.c.machine.viewable()) return this.c.viewCall('plan', { op, args });
     let r;
     try { r = await this.c._guard(() => this.gw.call('plan', { op, args })); } catch (e) {
       if (e.offline && this.local()) throw new GatewayError(e.code, op === 'sheet' || op === 'sync' ? 'ดึงจาก Google Sheet ต้องเชื่อมต่ออินเทอร์เน็ต (นำเข้าจากไฟล์ Excel ทำได้โดยไม่ต้องใช้อินเทอร์เน็ต)' : 'ส่วนนี้ต้องเชื่อมต่ออินเทอร์เน็ต');
@@ -101,6 +117,7 @@ class ProcApi {
 
   /** ยี่ห้อ ราคา และของที่เจ้าของโครงการต้องการ: อยู่ที่เซิร์ฟเวอร์ · อ่านตอนออฟไลน์ใช้ชุดล่าสุดที่เคยดึง */
   async brand(op, args) {
+    if (this.other() && this.c.machine.viewable()) return this.c.viewCall('brand', { op, args });
     try {
       const r = await this.c._guard(() => this.gw.call('brand', { op, args }));
       if (op === 'all') this.store.set('brand_all', r.data);
@@ -116,7 +133,7 @@ class ProcApi {
 
   /** ทะเบียนพัสดุ: เครื่องเป็นตัวหลักทำได้โดยไม่ใช้เน็ต · บันทึกแล้วรายการเลือกพัสดุในงานเห็นทันที */
   async item(op, args) {
-    if (!this.local()) throw new GatewayError('NOT_YET', 'ทะเบียนพัสดุใช้ได้เมื่อย้ายข้อมูลลงเครื่องแล้ว (ตั้งค่า > ข้อมูลในเครื่อง)');
+    if (!this.local()) return this.c.viewCall('item', { op, args });
     const go = async () => (await this.gw.call('item', { op, args })).data;
     if (op === 'all') return go();
     const r = await go();
@@ -127,14 +144,15 @@ class ProcApi {
 
   /** บัญชีวัสดุและทะเบียนครุภัณฑ์: ทำในเครื่องทั้งหมด ไม่ใช้อินเทอร์เน็ต · บันทึกแล้วสำรอง และดึงงานใหม่ (เลข ร./จ. ลงในงาน) */
   async stock(op, args) {
-    if (!this.local()) throw new GatewayError('NOT_YET', 'บัญชีวัสดุใช้ได้เมื่อย้ายข้อมูลลงเครื่องแล้ว (ตั้งค่า > ข้อมูลในเครื่อง)');
+    if (!this.local()) return this.c.viewCall('stock', { op, args });
     const def = require('./local/local-gateway').STOCK_OPS[op], w = !!(def && def[1]);
     if (w) { const ro = this.c._readOnlyErr && this.c._readOnlyErr(); if (ro) throw ro; }
     const go = async () => (await this.gw.call('stock', { op, args })).data;
     if (!w) return go();
+    if (op === 'price_import' && !this.c._backupNow('before-old-price')) throw new GatewayError('NO_BACKUP', 'สำรองข้อมูลก่อนนำเข้าไม่ได้ จึงยังไม่ได้บันทึก กรุณาตรวจพื้นที่ว่างในเครื่องแล้วลองอีกครั้ง');
     const r = await go();
     this.c.backupAfterSave(['post_job', 'void', 'asset_import', 'opening', 'history', 'history_undo'].indexOf(op) >= 0 ? 'stock' : 'save');
-    if (['post_job', 'void', 'history'].indexOf(op) >= 0) await this.c.sync();
+    if (['post_job', 'void', 'history', 'price_import', 'price_undo'].indexOf(op) >= 0) await this.c.sync();
     return r;
   }
 
@@ -158,6 +176,7 @@ class ProcApi {
       subject: (pend.has(p.proc_id) ? '⏳ ' : '') + (p.subject || ''), vendor: vend[p.vendor_id] || '', vendor_id: p.vendor_id || '', total_amount: p.total_amount,
       request_date: p.request_date, tor_memo_date: p.tor_memo_date, updated_at: p.updated_at, updated_by: p.updated_by, folder_id: p.folder_id,
       project_id: p.project_id, activity_name: p.activity_name, budget_amount: p.budget_amount, // ใช้คิดงบคงเหลือของกิจกรรม
+      draft: /^L/.test(p.proc_id) ? this.draftOf(p.proc_id) : undefined,
       created_at: p.created_at, project_name: p.project_name, items_text: items[p.proc_id] || '' // ค้นด้วยชื่อของหรือโครงการ
     })).sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at)));
     return { canCreate: this.canWrite(), rows, meta: opt.meta ? this.store.get('meta', null) : undefined };
@@ -170,6 +189,7 @@ class ProcApi {
     const vendor = p.vendor_id ? (this.ref().vendors || []).find((v) => v.vendor_id === p.vendor_id) || null : null;
     const out = { proc: p, items: d.items || [], specs: d.specs || [], committees: d.committees || [], quotes: d.quotes || [], vendor,
       docs: Object.assign({}, d.docs || {}), canEdit: this.canEdit(p.status), canVoid: (this.has('head') || this.has('admin')) && p.status !== 'void',
+      draft: /^L/.test(p.proc_id) ? this.draftOf(p.proc_id) : null, elsewhere: !!(this.c.machine && this.c.machine.draftMode() && !/^L/.test(p.proc_id)),
       folderUrl: p.folder_id ? 'https://drive.google.com/drive/folders/' + p.folder_id : '' };
     const local = this.c.docs ? this.c.docs.localDocs(p.proc_id) : null;
     if (local) {
@@ -179,6 +199,7 @@ class ProcApi {
       Object.keys(st).forEach((k) => { if (out.docs[k]) out.docs[k] = Object.assign({}, out.docs[k], { stale: st[k] }); });
       Object.keys(out.docs).forEach((k) => { if (out.docs[k].keys) { out.docs[k] = Object.assign({}, out.docs[k]); delete out.docs[k].keys; } });
     }
+    if (out.elsewhere) { out.canEdit = false; out.canVoid = false; } else if (out.draft) { out.canEdit = this.canWrite() && out.draft.state !== 'taken'; out.canVoid = out.canEdit; }
     p.item_mode = itemMode(p, out.docs);
     if (opt.log !== false) out.log = this.local() ? this.c.local.host.ctx.procLogOf_(p.proc_id) : [];
     if (opt.hist) out.hist = this.priceHistory();
@@ -242,6 +263,7 @@ class ProcApi {
   async _save(payload0) {
     if (!this.canWrite()) throw new GatewayError('FORBIDDEN', 'บัญชีนี้ไม่มีสิทธิ์บันทึกงาน');
     const payload = this.fixIds(payload0);
+    if (this.c.machine && this.c.machine.draftMode()) return this._saveDraft(payload);
     await this.flush();
     if (!this.hasPendingFor(payload.proc.proc_id)) {
       try {
@@ -255,6 +277,16 @@ class ProcApi {
     }
     return this.queue('save', payload);
   }
+
+  /** เครื่องที่ไม่ใช่เครื่องหลัก: งานใหม่เก็บเป็นร่างในเครื่อง ส่งถึงเครื่องหลักเองเมื่อมีอินเทอร์เน็ต */
+  _saveDraft(payload) {
+    let id = payload.proc.proc_id; if (id && !/^L\d+$/.test(id)) throw new GatewayError('NOT_MAIN_PC', 'งานนี้อยู่ที่เครื่องหลักแล้ว แก้ไขได้ที่เครื่องหลัก เครื่องนี้ดูข้อมูลได้');
+    if (!id) { id = 'L' + Date.now(); while (this.store.getProc(id)) id = 'L' + (Number(id.slice(1)) + 1); payload.proc.proc_id = id; }
+    const old = (this.store.getProc(id) || { proc: {} }).proc, job = this.localJob(payload, null, { updated_at: this.c.nowStamp(), created_at: old.created_at || this.c.nowStamp(), rev: Number(old.rev || 0) + 1, status: 'draft', updated_by: 'app:' + this.c.state.user.username });
+    this.c.machine.saveDraft(id, payload, job); this.store.putProc(job); this.store.save(); this.c.backupAfterSave('save'); return job.proc;
+  }
+  /** สถานะของร่างในเครื่องนี้ (null = ไม่ใช่ร่าง) */
+  draftOf(id) { const x = this.c.machine && this.c.machine.drafts()[id]; return x ? { state: x.state === 'taken' ? 'taken' : x.state === 'returned' && !x.dirty ? 'returned' : x.dirty ? 'wait' : 'sent', reply: x.reply || '', error: x.error || '', at: x.sentAt || '', proc_id: x.proc_id || '', lost: !!x.lost } : null; }
 
   /** เลขที่กำลังจะออก (แค่ดู ไม่ออกจริง) — มีเฉพาะเมื่อเครื่องเป็นตัวหลัก ไม่มีก็คืน null ให้หน้าจอถามแบบไม่มีเลข */
   nextNo(step, fy) {
@@ -274,6 +306,7 @@ class ProcApi {
   }
   async _confirm(payload0, step) {
     if (!this.canWrite()) throw new GatewayError('FORBIDDEN', 'บัญชีนี้ไม่มีสิทธิ์ยืนยันขั้น');
+    if (this.c.machine && this.c.machine.draftMode()) throw new GatewayError('NOT_MAIN_PC', 'เครื่องนี้ออกเลขไม่ได้ งานร่างบันทึกและส่งถึงเครื่องหลักแล้วเมื่อมีอินเทอร์เน็ต การออกเลขทำที่เครื่องหลัก');
     const payload = this.fixIds(payload0);
     await this.flush();
     if (!this.hasPendingFor(payload.proc.proc_id)) {
@@ -292,6 +325,7 @@ class ProcApi {
 
   async voidJob(id, reason) { return this.c.act.run('void', 'ยกเลิกงาน ' + this.jobName((this.store.getProc(this.realId(id)) || {}).proc), () => this._void(id, reason)); }
   async _void(id, reason) {
+    if (this.c.machine && this.c.machine.draftMode()) { const k = this.realId(id); if (/^L\d+$/.test(k)) return this.c.machine.dropDraft(k); throw new GatewayError('NOT_MAIN_PC', 'ยกเลิกงานได้ที่เครื่องหลัก'); }
     const r = await this.c._guard(() => this.gw.call('void', { proc_id: this.realId(id), reason }));
     const d = this.store.getProc(r.data.proc_id) || {};
     d.proc = r.data; this.store.putProc(d); this.store.save();

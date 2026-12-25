@@ -58,7 +58,7 @@
     left(); body();
   }
   function body() {
-    var a = document.activeElement, id = a && a.id, p = id && a.selectionStart, h = VIEW[V](); $('lg2-r').innerHTML = '<div class="lg2-in">' + h + '</div>';
+    var a = document.activeElement, id = a && a.id, p = id && a.selectionStart, h = VIEW[V](); $('lg2-r').innerHTML = '<div class="lg2-in">' + (A.S.isLocal ? '' : A.viewNote()) + h + '</div>';
     if (A.dates) A.dates.enhance($('lg2-r')); if (AFTER[V]) AFTER[V]();
     if (id === 'lg2-q' && $(id)) { $(id).focus(); try { $(id).setSelectionRange(p, p); } catch (e) { /* */ } }
   }
@@ -73,12 +73,13 @@
   // ================================================================ แต่ละส่วน
   var VIEW = {
     start: function () {
+      if (!can()) return head('บัญชีวัสดุ') + '<p class="lg2-e">ยังไม่ได้เริ่มใช้บัญชีวัสดุ เจ้าหน้าที่พัสดุกำหนดวันเริ่มบัญชีได้ที่เครื่องหลัก</p>';
       return head('เริ่มใช้บัญชีวัสดุ') + '<p class="lg2-sub">โปรแกรมจะลงบัญชีงานจัดซื้อที่ตรวจรับตั้งแต่วันเริ่มบัญชีเป็นต้นไป ส่วนพัสดุที่เหลืออยู่ก่อนหน้านั้นบันทึกเป็นยอดยกมาได้ในขั้นถัดไป</p><div class="br-form lg2-f">' +
         fld('lg2-sd', 'วันเริ่มบัญชี', inp('lg2-sd', D.start || D.suggest, { type: 'date' }), '', 'โดยปกติคือวันแรกของปีงบประมาณ') + '<div class="fld"></div>' +
         fld('lg2-lr', 'เลขที่ใบรับล่าสุดที่ใช้ไปแล้วในปีงบประมาณ ' + D.fy, inp('lg2-lr', '', { num: 1, ph: 'เช่น 12 (ไม่มีให้เว้นว่าง)' })) + fld('lg2-ld', 'เลขที่ใบเบิกล่าสุดที่ใช้ไปแล้วในปีงบประมาณ ' + D.fy, inp('lg2-ld', '', { num: 1, ph: 'เช่น 11 (ไม่มีให้เว้นว่าง)' })) + '</div>' +
         '<div class="lg2-act">' + (can() ? btn('start', D.start ? 'บันทึก' : 'เริ่มบัญชี', 'primary') : '<span class="muted">เจ้าหน้าที่พัสดุเป็นผู้กำหนดวันเริ่มบัญชี</span>') + '</div>';
     },
-    cfg: function () { return D.start ? head('การเริ่มบัญชี') + '<p class="lg2-sub">บัญชีเริ่มเมื่อ ' + thd(D.start) + ' เลขที่ถัดไปคือ ' + D.next.R + ' และ ' + D.next.D + ' การเปลี่ยนวันเริ่มทำได้เมื่อยังไม่มีใบรับหรือใบเบิก</p>' + VIEW.start().replace(/^[\s\S]*?<\/p>/, '') : VIEW.start(); },
+    cfg: function () { return D.start ? head('การเริ่มบัญชี') + '<p class="lg2-sub">บัญชีเริ่มเมื่อ ' + thd(D.start) + ' เลขที่ถัดไปคือ ' + D.next.R + ' และ ' + D.next.D + ' การเปลี่ยนวันเริ่มทำได้เมื่อยังไม่มีใบรับหรือใบเบิก</p>' + (D.rows.length ? '' : VIEW.start().replace(/^[\s\S]*?<\/p>/, '')) : VIEW.start(); },
 
     bal: function () {
       var rows = balRows(), low = D.rows.filter(function (r) { return r.low; }).length, val = rows.reduce(function (s, r) { return s + Number(r.value); }, 0), cats = {}; D.rows.forEach(function (r) { cats[r.cat_code] = 1; });
@@ -306,7 +307,7 @@
   window.LedgerUI = { go: function (p) { A.setView('ledger'); return load().then(function () { return go(p, { quiet: true }); }).catch(bad); }, api: api, types: function () { return []; } };
   window.Tools.add({ id: 'ledger', name: 'บัญชีวัสดุ', order: 44, code: 'Digit5', key: 'Ctrl+5', desc: 'รับเข้า เบิกจ่าย ยอดคงเหลือ และสรุปรายบุคคล',
     icon: '<path d="M5 17l19-9 19 9v24a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2z" fill="#1369b8"/><path d="M5 17l19-9 19 9-1.5 3L24 11.6 6.5 20z" fill="#0d4f8e"/><rect x="11" y="23" width="26" height="20" fill="#fff"/><rect x="13.5" y="33" width="9.5" height="8" rx="1" fill="#e0a43a"/><rect x="25" y="33" width="9.5" height="8" rx="1" fill="#e9b44c"/><rect x="19" y="24.5" width="9.5" height="8" rx="1" fill="#fbd577"/>',
-    show: function () { return (A.has('officer') || A.has('head') || A.has('admin') || A.has('finance')) && !!A.S.isLocal; }, badge: function () { return D ? D.queue.length : 0; },
+    show: function () { return (A.has('officer') || A.has('head') || A.has('admin') || A.has('finance')) && !!(A.S.isLocal || A.S.view); }, badge: function () { return D ? D.queue.length : 0; },
     page: { show: show, place: place, go: function (p) { return load().then(function () { return go(p, { quiet: true }); }); }, front: function () { go('bal'); }, crumbs: crumbs, box: function () { return $('lg2-r'); }, reset: function () { D = ISS = REC = JOB = CNT = OPN = HIS = ONE = null; V = 'bal'; K = FY = Q = CAT = DT = ''; FL = 'all'; } },
     actions: [['lg-q', 'ลงบัญชีงานที่ตรวจรับแล้ว', 'queue', 'รับเข้า ตรวจรับ'], ['lg-out', 'เบิกจ่ายพัสดุ', 'issue', 'ใบเบิก จ่าย'], ['lg-in', 'รับพัสดุเข้า', 'recv', 'บริจาค รับโอน ใบรับ'], ['lg-bal', 'ยอดพัสดุคงเหลือ', 'bal', 'เหลือ ใกล้หมด สต๊อก'], ['lg-who', 'ใครเบิกอะไรไปบ้าง', 'people', 'สรุปรายบุคคล ผู้เบิก']].map(function (x) { return { id: x[0], name: x[1], desc: 'บัญชีวัสดุ', more: x[3], go: function () { window.LedgerUI.go(x[2]); } }; }),
     help: '<p>เมื่อตรวจรับงานจัดซื้อแล้ว งานจะขึ้นที่ <b>รอลงบัญชี</b> เปิดแล้วกด <b>ลงบัญชี</b> ครั้งเดียว จะได้ใบรับและใบเบิกพร้อมเลขที่ โดยไม่ต้องพิมพ์รายการซ้ำ</p><p>ดูว่าพัสดุแต่ละรายการรับจากใคร จ่ายให้ใคร เมื่อใด ที่ <b>พัสดุคงเหลือ</b> แล้วเปิดรายการนั้น · ดูว่าใครเบิกอะไรไปบ้างที่ <b>สรุปการเบิกรายบุคคล</b> · ทั้งสองหน้าพิมพ์เป็นเอกสารคุมได้</p><p>ลงผิดให้เปิดเอกสารแล้วกด <b>ยกเลิกเอกสาร</b> พร้อมเหตุผล ถ้ามีการเบิกจากใบรับนั้นแล้ว ให้ยกเลิกใบเบิกก่อน</p>' });

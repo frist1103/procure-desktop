@@ -61,6 +61,17 @@
     return (b ? readNum(b) + 'บาท' : '') + (s ? readNum(s) + 'สตางค์' : 'ถ้วน');
   }
   function stChip(st) { return '<span class="st st-' + esc(st) + '">' + esc((META && META.status[st]) || st) + '</span>'; }
+  /** งานร่างของเครื่องที่ไม่ใช่เครื่องหลัก: อยู่ขั้นใดของการส่งไปเครื่องหลัก */
+  function isDraft() { return !!(E && !E.isNew && E.draft); }
+  function draftText(d, long) {
+    var m = A.S.mainName || 'เครื่องหลัก'; if (!d) return '';
+    if (d.error) return 'ส่งไม่ได้: ' + d.error;
+    if (d.state === 'returned') return 'เครื่องหลักส่งกลับมาให้แก้' + (d.reply ? ': ' + d.reply : '');
+    if (d.state === 'taken') return d.lost ? m + ' รับงานนี้ไปก่อนการแก้ไขครั้งล่าสุด ตรวจกับงานที่เครื่องหลัก' : 'เครื่องหลักรับงานแล้ว';
+    if (d.state === 'sent') return long ? 'ส่งแล้ว ' + m + ' จะรับไปออกเลขและจัดทำเอกสาร' : 'ส่งแล้ว รอเครื่องหลักรับ';
+    return long ? 'บันทึกในเครื่องนี้แล้ว จะส่งถึง ' + m + ' เองเมื่อมีอินเทอร์เน็ต' : 'รอส่งเมื่อมีอินเทอร์เน็ต';
+  }
+  function draftChip(d) { return d ? '<span class="dft' + (d.error || d.state === 'returned' || d.lost ? ' bad' : '') + '">งานร่าง</span>' + esc(draftText(d)) : ''; }
   function docNo(p) { return p.proc_no ? p.proc_no + '/' + p.fiscal_year : ''; }
   function personName(id) { var p = ref('personnel').filter(function (x) { return x.person_id === id; })[0]; return p ? p.full_name : ''; }
   function shortDept(n) { return String(n || '').replace(/^กลุ่มบริหารงาน|^กลุ่มสาระการเรียนรู้/, '').trim(); }
@@ -247,7 +258,7 @@
       vendor: v ? v.vendor_name + (v.branch ? ' สาขา ' + v.branch : '') : '', vendor_id: P.vendor_id || '', total_amount: P.total_amount, request_date: P.request_date,
       tor_memo_date: P.tor_memo_date, updated_at: P.updated_at, updated_by: P.updated_by, folder_id: P.folder_id,
       project_id: P.project_id, activity_name: P.activity_name, budget_amount: P.budget_amount, created_at: P.created_at, project_name: P.project_name,
-      items_text: J.data.items.map(function (i) { return i.description; }).filter(nz).join(' ') };
+      draft: J.draft || undefined, items_text: J.data.items.map(function (i) { return i.description; }).filter(nz).join(' ') };
     LIST.rows = LIST.rows.filter(function (r) { return r.proc_id !== row.proc_id; });
     LIST.rows.unshift(row);
     INFO[P.proc_id] = info(J, P.updated_at);
@@ -259,15 +270,16 @@
     var s = [r.subject, r.vendor, docNo(r), r.activity_name, r.project_name, r.items_text, META.status[r.status], r.proc_id].join(' ').toLowerCase();
     return q.every(function (w) { return s.indexOf(w) >= 0; });
   }
-  function doneRows() { return LIST.rows.filter(function (r) { return !active(r) && hit(r) && (QUERY.trim() || !LISTFY || String(r.fiscal_year) === LISTFY); }); }
+  function doneRows() { return !LIST ? [] : LIST.rows.filter(function (r) { return !active(r) && hit(r) && (QUERY.trim() || !LISTFY || String(r.fiscal_year) === LISTFY); }); }
   function rowHtml(r) {
     var o = INFO[r.proc_id] || {}, idx = META.statusOrder.indexOf(r.status), act = active(r), st = act ? (o.step || Math.min(5, idx + 2)) : 5;
-    var where = r.status === 'void' ? 'ยกเลิก' : !act ? 'เบิกแล้ว' + (o.lack ? ' · <b class="lack">เอกสารขาด ' + o.lack + ' แบบ</b>' : '')
+    var where = r.status === 'void' ? 'ยกเลิก' : !act ? 'เบิกแล้ว' + (o.lack && !A.S.draftMode ? ' · <b class="lack">เอกสารขาด ' + o.lack + ' แบบ</b>' : '')
       : 'ขั้น' + esc(stepDef(st).name) + (o.due ? ' · ครบกำหนดส่งมอบ ' + thDate(o.due) : o.left > 1 ? ' · เหลือ ' + o.left + ' เรื่อง' : '');
     var btn = r.status === 'void' ? 'เปิดดู' : !act ? (o.lack ? 'จัดทำเอกสารที่ขาด' : 'เปิดเอกสาร') : o.left ? o.todo : st === 1 || st === 2 ? 'จัดทำเอกสาร' + stepDef(st).name : st === 3 ? 'ออกใบสั่งซื้อ' : st === 4 ? 'บันทึกการตรวจรับ' : 'บันทึกการเบิก';
+    if (A.S.draftMode && r.status !== 'void') btn = r.draft && r.draft.state !== 'taken' ? (o.left ? o.todo : 'เปิดงานร่าง') : 'เปิดดู';
     var tm = function (v, l) { return '<td class="tm" title="' + l + ' ' + esc(thWhen(v, true)) + '">' + esc(thWhen(v)) + '</td>'; };
     return '<tr class="p-card" data-id="' + esc(r.proc_id) + '"><td><button type="button" class="nm">' + esc(r.subject || 'งานที่ยังไม่มีชื่อ') + '</button><div class="muted small">' +
-      (docNo(r) ? 'เลขที่ ' + esc(docNo(r)) : 'ยังไม่มีเลขที่') + (r.vendor ? ' · ' + A.link('vendor', r.vendor_id, r.vendor) : '') + '</div></td><td class="num">' + (num(r.total_amount) ? money(r.total_amount) : '') + '</td>' +
+      (r.draft ? draftChip(r.draft) : docNo(r) ? 'เลขที่ ' + esc(docNo(r)) : 'ยังไม่มีเลขที่') + (r.vendor ? ' · ' + A.link('vendor', r.vendor_id, r.vendor) : '') + '</div></td><td class="num">' + (num(r.total_amount) ? money(r.total_amount) : '') + '</td>' +
       '<td class="st5"><span class="bars" aria-hidden="true">' + [1, 2, 3, 4, 5].map(function (i) { return '<i class="' + (r.status === 'void' ? '' : !act || i < st ? 'd' : i === st ? 'c' : '') + '"></i>'; }).join('') + '</span><div class="small muted">' + where + '</div></td>' +
       tm(r.updated_at, 'แก้ไขล่าสุด') + tm(r.created_at, 'สร้างเมื่อ') + '<td class="end"><button type="button" class="btn small" data-do="' + (!act && r.status !== 'void' ? 'docs' : '') + '">' + esc(btn) + '</button></td></tr>';
   }
@@ -489,6 +501,7 @@
     }).catch(function () { toast('อ่านงานต้นแบบไม่ได้ จึงสร้างงานโดยไม่คัดลอกข้อความ', true); }) : Promise.resolve()).then(function () { J.dirty = true; return save(J); }).then(function (ok) {
       if (!ok) { b.disabled = false; b.textContent = 'สร้างงาน'; $('nw-hint').textContent = J.saveErr || ''; return; }
       if (E !== J) return;
+      if (J.request) run('apiMachine', 'request_take', { id: J.request.id, proc_id: J.data.proc.proc_id }).then(function () { toast('แจ้งผู้ขอแล้วว่ากำลังจัดซื้อ'); }).catch(function (e) { toast('สร้างงานแล้ว แต่ยังแจ้งผู้ขอบนเว็บไม่ได้: ' + e.message, true); });
       J.step = 1; $('proc-new').innerHTML = ''; go('job'); renderEditor(); openFirst();
     });
   }
@@ -581,7 +594,7 @@
     return ensureMeta().then(function () { return SAVING[id] || null; }).then(function () { return run('apiProcGet', id, { log: false, hist: !HIST }); }).then(function (d) {
       if (seq !== openSeq) return;
       if (d.hist) HIST = d.hist;
-      var J = { data: fromServer(d), step: 1, base: String(d.proc.rev || '0'), dirty: false, changed: {}, docs: d.docs || {}, canEdit: d.canEdit && canWrite(), canVoid: d.canVoid && canWrite(), folderUrl: d.folderUrl, isNew: false, ver: 0, det: {}, itx: {}, touch: TOUCH[id] = TOUCH[id] || {} };
+      var J = { data: fromServer(d), step: 1, base: String(d.proc.rev || '0'), dirty: false, changed: {}, docs: d.docs || {}, canEdit: d.canEdit && canWrite(), canVoid: d.canVoid && canWrite(), draft: d.draft || null, elsewhere: !!d.elsewhere, folderUrl: d.folderUrl, isNew: false, ver: 0, det: {}, itx: {}, touch: TOUCH[id] = TOUCH[id] || {} };
       E = J; $('proc-new').innerHTML = ''; touchFromDocs(J); followInit(J);
       var at = POS[id];
       if (o.docs) { E.step = o.step || curStep(E); E.tab = o.tab || 'docs'; }
@@ -675,7 +688,7 @@
     if (canWrite() && E.canEdit) it.push('<button type="button" role="menuitem" id="ed-copy">คัดลอกจากงานเดิมมาใส่งานนี้</button>');
     if (canWrite()) it.push('<button type="button" role="menuitem" id="ed-like">สร้างงานใหม่จากงานนี้</button>');
     if (can('log')) it.push('<button type="button" role="menuitem" id="ed-log">ประวัติของงานนี้</button>');
-    if (E.canVoid) it.push('<button type="button" role="menuitem" class="danger" id="ed-void">ยกเลิกงานนี้…</button>');
+    if (E.canVoid) it.push('<button type="button" role="menuitem" class="danger" id="ed-void">' + (isDraft() ? 'ลบงานร่างนี้…' : 'ยกเลิกงานนี้…') + '</button>');
     return it.length ? '<div class="more"><button type="button" class="btn small" id="ed-more" aria-haspopup="menu" aria-expanded="false">คำสั่งอื่น ▾</button><div class="more-menu" id="ed-menu" role="menu" hidden>' + it.join('') + '</div></div>' : '';
   }
   function toggleMore(on) {
@@ -1058,7 +1071,7 @@
   /** หัวหน้ากลาง: อยู่ขั้นไหนจากทั้งหมด ทำไปแล้วกี่เรื่อง จบขั้นนี้ได้เอกสารอะไร */
   function headHtml(L) {
     var P = E.data.proc, s = stepDef(E.step), ro = !E.canEdit, T = TOPICS.filter(function (t) { return t.step === E.step && !t.free && !t.opt; }), N = needNow(), left = T.filter(function (t) { return N[t.id]; }).length;
-    var say = P.status === 'void' ? 'งานนี้ถูกยกเลิก เหตุผล: ' + P.void_reason : ro ? (locked() ? 'เครื่องนี้ดูข้อมูลได้อย่างเดียว' : canWrite() ? 'งานที่' + META.status[P.status] + ' แก้ไขได้เฉพาะหัวหน้าเจ้าหน้าที่ ดูและจัดทำเอกสารซ้ำได้' : 'ดูได้อย่างเดียว')
+    var say = P.status === 'void' ? 'งานนี้ถูกยกเลิก เหตุผล: ' + P.void_reason : isDraft() && P.status === 'draft' && E.canEdit ? draftText(E.draft, true) : ro ? (E.elsewhere ? 'งานนี้อยู่ที่เครื่องหลัก' + (A.S.mainName ? ' (' + A.S.mainName + ')' : '') + ' เครื่องนี้ดูข้อมูลได้อย่างเดียว' : locked() ? 'เครื่องนี้ดูข้อมูลได้อย่างเดียว' : canWrite() ? 'งานที่' + META.status[P.status] + ' แก้ไขได้เฉพาะหัวหน้าเจ้าหน้าที่ ดูและจัดทำเอกสารซ้ำได้' : 'ดูได้อย่างเดียว')
       : stepDone(E.step) ? 'ขั้นนี้เสร็จสิ้นแล้ว ยังเปิดดูและแก้ไขได้' : left ? 'ข้อมูลที่ต้องกรอก ' + T.length + ' เรื่อง เหลืออีก ' + left + ' เรื่อง' : 'ข้อมูลครบแล้ว กดปุ่มทางขวาเพื่อจัดทำเอกสาร';
     return '<h3 id="ed-hh">' + esc(s.name) + '<small>ขั้นที่ ' + E.step + ' จาก ' + META.steps.length + '</small></h3><p class="muted" id="ed-say">' + esc(say) + '</p>';
   }
@@ -1067,7 +1080,7 @@
   function syncRows(L) {
     L = L || lackKeys(); var N = needNow();
     Array.prototype.forEach.call($('ed-body').querySelectorAll('.rw'), function (el) {
-      var t = topic(el.getAttribute('data-tp')), lack = t.keys.some(function (k) { return L[k]; }), on = E.open === t.id, soft = lack && (!!t.later || !N[t.id]);
+      var t = topic(el.getAttribute('data-tp')), lack = t.keys.some(function (k) { return L[k]; }), on = E.open === t.id, soft = lack && (!!t.later || !N[t.id] || !E.canEdit);
       el.classList.toggle('no', lack && !soft); el.classList.toggle('later', soft); el.classList.toggle('on', on);
       var blank = !lack && t.opt && !nz(val(t.keys[0])), h = el.firstChild, s = on ? '' : lack ? (t.later || lackText(t, N[t.id])) : t.sum();
       if (blank) el.classList.toggle('later', E.canEdit); el.classList.toggle('free', !!t.free);
@@ -1516,7 +1529,7 @@
   function docRow(f, goto) {
     var d = E.docs[f], m = missing([f]).filter(function (x) { return x.key !== '@proc_no' && x.key !== '@inspect_no'; }), t = {};
     m.forEach(function (x) { var k = topicOf(x.key); if (k) t[k.id] = k; });
-    return '<div class="doc-row" data-form="' + f + '"><div class="nm">' + esc(formName(f)) + '<div class="small ' + (d ? docState(f, d)[0] : 'muted') + '">' + (d ? esc(docState(f, d)[1]) : m.length ? (goto ? 'ยังขาด ' + Object.keys(t).map(function (k) { return '<a href="#" data-goto="' + k + '">' + esc(t[k].title) + '</a>'; }).join(', ') : 'รอข้อมูล') : 'ข้อมูลครบ') + '</div></div><div class="lk">' + docLinks(d) + '</div></div>';
+    return '<div class="doc-row" data-form="' + f + '"><div class="nm">' + esc(formName(f)) + '<div class="small ' + (d ? docState(f, d)[0] : 'muted') + '">' + (d ? esc(docState(f, d)[1]) : E.elsewhere ? (stepDone(META.steps.filter(function (x) { return x.forms.indexOf(f) >= 0; })[0].step) ? 'เก็บอยู่ที่เครื่องหลัก' : 'ยังไม่ได้จัดทำ') : m.length ? (goto ? 'ยังขาด ' + Object.keys(t).map(function (k) { return '<a href="#" data-goto="' + k + '">' + esc(t[k].title) + '</a>'; }).join(', ') : 'รอข้อมูล') : 'ข้อมูลครบ') + '</div></div><div class="lk">' + docLinks(d) + '</div></div>';
   }
   function renderSide() {
     if (!E) return;
@@ -1525,11 +1538,11 @@
     renderTop(); if (isForm()) marks();
     var P = E.data.proc, cur = curStep(E), forms = PROC_ALL_FORMS(), have = forms.filter(function (f) { return E.docs[f]; }).length;
     setHtml($('ed-steps'), META.steps.map(function (s) {
-      var d = stepDone(s.step), n = missTopics(s.step).length, lack = d ? s.forms.filter(function (f) { return !E.docs[f]; }).length : 0;
+      var d = stepDone(s.step), n = missTopics(s.step).length, lack = d && !E.elsewhere ? s.forms.filter(function (f) { return !E.docs[f]; }).length : 0;
       return '<button type="button" data-step="' + s.step + '" class="sg' + (d ? ' done' : s.step === cur ? ' cur' : '') + '"' + (isForm() && s.step === E.step ? ' aria-current="step"' : '') + '><b>' + (d ? '✓' : s.step) + '</b><span>' + esc(s.name) + '<small class="' + (lack ? 'lack' : '') + '">' + (P.status === 'void' ? '' : d ? (lack ? 'เอกสารขาด ' + lack + ' แบบ' : 'เสร็จแล้ว') : s.step === cur ? (n ? 'เหลือ ' + n + ' เรื่อง' : 'พร้อมจัดทำเอกสาร') : 'ยังไม่ถึง') + '</small></span></button>';
-    }).join('') + '<button type="button" id="tab-docs" data-tab="docs" class="sg docs"' + (E.tab === 'docs' ? ' aria-current="step"' : '') + '><b>≡</b><span>เอกสารทั้งหมด<small id="docs-cnt">จัดทำแล้ว ' + have + ' จาก ' + forms.length + ' แบบ</small></span></button>' +
+    }).join('') + '<button type="button" id="tab-docs" data-tab="docs" class="sg docs"' + (E.tab === 'docs' ? ' aria-current="step"' : '') + '><b>≡</b><span>เอกสารทั้งหมด<small id="docs-cnt">' + (E.elsewhere || isDraft() ? 'จัดทำที่เครื่องหลัก' : 'จัดทำแล้ว ' + have + ' จาก ' + forms.length + ' แบบ') + '</small></span></button>' +
       TABS2.map(function (t) { var c = t[3](P.proc_id); return '<button type="button" data-tab="' + t[0] + '" class="sg docs"' + (E.tab === t[0] ? ' aria-current="step"' : '') + '><b>' + t[1] + '</b><span>' + t[2] + '<small>' + c + '</small></span></button>'; }).join(''));
-    if (E.tab === 'docs') drawDocs(); else if (!isForm()) { var tx = TABS2.filter(function (t) { return t[0] === E.tab; })[0]; setHtml($('ed-head'), '<h3>' + tx[2] + 'ของงานนี้</h3><p class="muted">' + tx[4] + '</p>'); $('ed-docs').onclick = null; tx[5]($('ed-docs'), P.proc_id); } else { syncRows(); drawHead(); }
+    if (E.tab === 'docs') drawDocs(); else if (!isForm()) { var tx = TABS2.filter(function (t) { return t[0] === E.tab; })[0]; setHtml($('ed-head'), '<h3>' + tx[2] + 'ของงานนี้</h3><p class="muted">' + (E.tab === 'att' && A.S.draftMode ? 'แฟ้มแนบเก็บอยู่ที่เครื่องหลัก ดูและแนบไฟล์ของงานนี้ได้ที่เครื่องนั้น' : tx[4]) + '</p>'); $('ed-docs').onclick = null; tx[5]($('ed-docs'), P.proc_id); } else { syncRows(); drawHead(); }
     setHtml($('ed-rt'), rightHtml(cur, forms, have));
   }
   var SVG = function (d) { return '<svg class="xl" viewBox="0 0 24 24" aria-hidden="true"><path d="' + d + '"/></svg>'; };
@@ -1537,8 +1550,8 @@
     ['note', SVG('M5 4h14v12l-4 4H5zM15 20v-4h4M8 9h8M8 12h5'), 'บันทึก', function (id) { var n = window.NoteUI.ofJob(id).filter(function (x) { return !x.done; }).length; return n ? n + ' รายการ' : 'จดเรื่องที่ต้องจำ'; }, 'ใช้ภายในเครื่องนี้ ไม่พิมพ์ลงเอกสาร', function (el, id) { window.NoteUI.jobBox(el, id); }]];
   function setHtml(el, h) { if (!el || el.__h === h) return; var a = document.activeElement, id = a && el.contains(a) ? a.id : ''; el.__h = h; el.innerHTML = h; if (id && $(id)) $(id).focus({ preventScroll: true }); }
   function drawDocs() {
-    var make = canWrite() && E.data.proc.status !== 'void';
-    setHtml($('ed-head'), '<h3>เอกสารทั้งหมดของงานนี้</h3><p class="muted">เลือกชื่อเรื่องที่ยังขาดเพื่อกรอกข้อมูล</p>');
+    var make = canWrite() && E.data.proc.status !== 'void' && !isDraft() && !E.elsewhere;
+    setHtml($('ed-head'), '<h3>เอกสารทั้งหมดของงานนี้</h3><p class="muted">' + (E.elsewhere || isDraft() ? 'เครื่องหลักเป็นผู้จัดทำและเก็บเอกสารของงานนี้' : 'เลือกชื่อเรื่องที่ยังขาดเพื่อกรอกข้อมูล') + '</p>');
     setHtml($('ed-docs'), META.steps.map(function (s) { return '<section class="docs-step"><h4><span>' + s.step + '. ' + esc(s.name) + '</span>' + (make ? genBtn(s.step) : '') + '</h4>' + s.forms.map(function (f) { return docRow(f, true); }).join('') + '</section>'; }).join(''));
     $('ed-docs').onclick = function (e) {
       var a = e.target.closest('[data-goto]'), g = e.target.closest('[data-gen]');
@@ -1560,6 +1573,8 @@
     if (!canWrite()) return null;
     var m = missTopics(n);
     if (!isForm() && E.tab !== 'docs') return null;
+    if (isDraft()) return draftAct(n, m);
+    if (E.elsewhere) return { note: (done || E.tab === 'docs' ? 'เอกสารที่จัดทำแล้วเก็บอยู่ที่เครื่องหลัก' : 'ดำเนินการขั้นนี้ได้ที่เครื่องหลัก') + (A.S.mainName ? ' (' + A.S.mainName + ')' : '') };
     if (E.tab === 'docs') return { t: 'รวมเล่มทุกแบบที่ข้อมูลครบเพื่อพิมพ์', a: 'all', cls: 'primary', p: 'ได้ไฟล์เดียวสำหรับพิมพ์ทั้งชุด' };
     if (done) {
       var lack = s.forms.filter(function (f) { return !E.docs[f]; }).length, any = META.steps.reduce(function (c, x) { return c + (stepDone(x.step) ? x.forms.filter(function (f) { return !E.docs[f]; }).length : 0); }, 0);
@@ -1575,11 +1590,17 @@
     var fd = n === 4 ? P.inspection_date : n === 5 ? P.issue_date : '';
     return { t: actLabel(n), a: 'finish', cls: 'primary', w: fd && fd > iso(new Date()) ? 'วันที่' + (n === 4 ? 'ตรวจรับ' : 'เบิก') + 'ที่ระบุไว้ยังไม่ถึง (' + thDate(fd) + ') หากได้รับพัสดุแล้ว โปรดแก้ไขเป็นวันจริงก่อน' : '', p: n === 4 ? 'เมื่อยืนยันแล้ว แก้ไขได้เฉพาะหัวหน้าเจ้าหน้าที่' : n === 5 ? 'เมื่อยืนยันแล้ว งานนี้เสร็จสิ้น' : '' };
   }
+  /** งานร่าง: กรอกให้ครบ แล้วเครื่องหลักรับไปออกเลขและจัดทำเอกสาร */
+  function draftAct(n, m) {
+    var d = E.draft, say = draftText(d, true); if (E.tab === 'docs') return { note: 'เครื่องหลักจัดทำเอกสารหลังรับงานร่างนี้' };
+    if (m.length && E.canEdit) return { t: 'เหลืออีก ' + m.length + ' เรื่อง: ' + m[0].title, a: 'miss', p: say };
+    return n < 3 ? { t: 'ไปยังขั้น' + stepDef(n + 1).name, a: 'next', cls: 'primary', p: 'ข้อมูลขั้นนี้ครบแล้ว ' + say } : { note: 'กรอกข้อมูลล่วงหน้าได้ ' + say };
+  }
   function rightHtml(cur, forms, have) {
     var n = E.step, s = stepDef(n), P = E.data.proc, a = mainAct(), h = '';
     if (E.saveErr) h += '<div class="banner bad">บันทึกไม่สำเร็จ: ' + esc(E.saveErr) + '<div class="acts"><button type="button" class="btn small" data-r="save">ลองอีกครั้ง</button></div></div>';
     if (!isForm() && E.tab !== 'docs') return h + '<h4>เอกสารของขั้นนี้</h4>' + s.forms.map(function (f) { return docRow(f); }).join('');
-    if (E.tab === 'docs') h += '<h4>ทั้งชุด</h4><p class="muted">จัดทำแล้ว ' + have + ' จาก ' + forms.length + ' แบบ</p>';
+    if (E.tab === 'docs' && (E.elsewhere || isDraft())) h += '<h4>ทั้งชุด</h4>'; else if (E.tab === 'docs') h += '<h4>ทั้งชุด</h4><p class="muted">จัดทำแล้ว ' + have + ' จาก ' + forms.length + ' แบบ</p>';
     else {
       if (n === 2 && docNo(P)) h += '<div class="numb">เลขที่ขอซื้อ<b>' + esc(docNo(P)) + '</b></div>';
       if (n === 3 && P.inspect_order_no) h += '<div class="numb">คำสั่งตรวจรับ<b>พ ' + esc(P.inspect_order_no) + '</b></div>';
@@ -1587,6 +1608,7 @@
     }
     var inn = (n <= 3 && hasItem()) || E.docs.SHOP ? '<div class="inn"><h4>บัญชีรายการจัดซื้อ</h4><p class="small ' + (E.docs.SHOP ? docState('SHOP', E.docs.SHOP)[0] : 'muted') + '">' + (E.docs.SHOP ? esc(docState('SHOP', E.docs.SHOP)[1]) : 'เอกสารใช้ภายใน แสดงยี่ห้อและหมายเหตุถึงผู้จัดซื้อ') + '</p><div class="sh">' + shopHtml() + '</div></div>' : '';
     if (!a) return h + inn;
+    if (a.note) return h + '<div class="go"><p class="muted">' + esc(a.note) + '</p></div>' + inn;
     return h + '<div class="go"><button type="button" id="act-main" class="btn big ' + (a.cls || '') + '" data-r="' + (a.a || '') + '"' + (a.off ? ' disabled' : '') + '>' + (a.spin ? '<span class="spin" aria-hidden="true"></span>' : '') + esc(a.t) + '</button>' + (a.w ? '<p class="note1 small">' + esc(a.w) + '</p>' : '') + (a.p ? '<p class="muted small">' + esc(a.p) + '</p>' : '') +
       (a.next ? '<button type="button" class="btn" data-r="next">ไปยังขั้น' + esc(stepDef(n + 1).name) + '</button>' : '') + (a.re && isForm() ? '<button type="button" class="btn ghost small" data-r="gen">จัดทำเอกสารขั้นนี้ใหม่</button>' : '') + '</div>' + inn;
   }
@@ -1617,6 +1639,7 @@
       J.data.proc[k] = /_date$/.test(k) && /^\d{4}-\d{2}-\d{2}/.test(v) ? v.substring(0, 10) : v;
     });
     J.base = String(proc.rev || '0'); J.isNew = false; J.saveErr = false;
+    if (/^L\d/.test(String(proc.proc_id || ''))) { J.draft = Object.assign({}, J.draft, { state: 'wait', reply: '', error: '' }); J.canVoid = true; }
     if (clean) { J.dirty = false; J.changed = {}; refreshStale(J); }
     J.savedAt = new Date().toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
     patchList(J); patchHist(J);
@@ -1811,6 +1834,8 @@
   }
   function voidJob() {
     var id = E.data.proc.proc_id;
+    if (isDraft()) return modal({ title: 'ลบงานร่างนี้?', html: '<p>' + esc(E.data.proc.subject || 'งานที่ยังไม่มีชื่อ') + ' จะถูกลบจากเครื่องนี้' + (E.draft.state === 'sent' ? ' และเครื่องหลักจะไม่ได้รับ' : '') + '</p>', buttons: [{ label: 'ไม่ลบ', value: false }, { label: 'ลบงานร่าง', value: true, cls: 'danger' }], collect: function () { return run('apiProcVoid', id, 'ลบงานร่าง').then(function () { return true; }); } })
+      .then(function (ok) { if (!ok) return; E.dirty = false; E = null; toast('ลบงานร่างแล้ว'); home(); });
     modal({ title: 'ยกเลิกงานนี้?', html: '<p>ข้อมูลและเอกสารจะยังอยู่ แต่สถานะเป็น "ยกเลิก" และเลขที่ที่ออกไปแล้วจะไม่ถูกนำกลับมาใช้</p>' +
       '<label class="lb">เหตุผลที่ยกเลิก<span class="req">*</span></label><textarea class="p-in" id="void-r" placeholder="เช่น ผู้ขายไม่สามารถส่งมอบพัสดุได้"></textarea>',
       buttons: [{ label: 'ไม่ยกเลิก', value: false }, { label: 'ยืนยันยกเลิกงาน', value: true, cls: 'danger' }],
@@ -1822,6 +1847,16 @@
     }).then(function (done) {
       if (!done) return;
       E.dirty = false; E = null; refreshList(); openJob(id, { step: 1 });
+    });
+  }
+  /** เริ่มงานจากคำขอซื้อบนเว็บ: พัสดุทุกรายการ โครงการ และเหตุผล · ผูกกับคำขอเมื่อสร้างงานแล้ว */
+  function newFromRequest(q) {
+    return newJob(function () {
+      var its = (q.items || []).filter(function (i) { return nz(i.item_name); }).map(function (i) {
+        var it = blankItem(); it.description = i.item_name; it.item_code = i.item_code || ''; it.qty = String(i.qty || 1); it.unit = i.unit || ''; it.unit_price = nz(i.price) && num(i.price) ? String(i.price) : ''; it.brand = i.brand || ''; it.model = i.spec || ''; it.buy_note = i.note || '';
+        if (!nz(it.unit_price)) { var p = BR && BR.priceOf(it, ''); if (p) it.unit_price = String(p.price); } return it; });
+      if (its.length) E.data.items = its; var P = E.data.proc, a = PL && nz(q.project_id) && PL.find(q.project_id); if (a) planPick(a); else if (nz(q.project_name)) P.project_name = PL ? PL.docName(q.project_name) : q.project_name;
+      if (nz(q.title)) P.subject = q.title; if (nz(q.reason)) P.reason = q.reason; if (nz(q.dept) && !nz(P.dept)) P.dept = q.dept; E.request = { id: q.req_id, by: q.requester }; renderNew();
     });
   }
   /** เริ่มงานจากคำขอของครู: ใส่ของที่ขอ และเลือกกิจกรรมเดียวกันให้ */
@@ -1894,13 +1929,23 @@
   /** ตำแหน่งในหน้างานจัดซื้อ สำหรับปุ่มย้อนกลับของโปรแกรม */
   function place() { return VIEW === 'job' && E && !E.isNew ? 'job:' + E.data.proc.proc_id : VIEW === 'new' ? 'new' : 'home'; }
   function goPlace(p) { if (p === place()) return Promise.resolve(); if (/^job:/.test(p)) return openJob(p.slice(4)); if (p === 'new' && DRAFT) return newJob(); return home(); }
-  window.ProcUI = { crumbs: crumbs, newLike: newLike, info: function (id) { return INFO[id] || null; }, stepName: function (n) { var s = META && stepDef(n); return s ? s.name : ''; }, bahtText: bahtText, money: money, place: place, goPlace: goPlace, newJob: function () { return newJob(); }, canNew: function () { return !!(LIST && LIST.canCreate && canWrite()); }, active: active, stage: function (r) { return r.status === 'void' ? 'ยกเลิก' : !active(r) ? 'เสร็จสิ้น' : META && META.status[r.status] || ''; }, textLines: textLines, show: show, home: home, view: function () { return VIEW; }, modal: modal, modalErr: modalErr, combo: combo, docsUpdated: docsUpdated, vendorForm: vendorForm, newFromWish: newFromWish,
+  window.ProcUI = { crumbs: crumbs, newLike: newLike, info: function (id) { return INFO[id] || null; }, stepName: function (n) { var s = META && stepDef(n); return s ? s.name : ''; }, bahtText: bahtText, money: money, place: place, goPlace: goPlace, newJob: function () { return newJob(); }, canNew: function () { return !!(LIST && LIST.canCreate && canWrite()); }, active: active, stage: function (r) { return r.status === 'void' ? 'ยกเลิก' : !active(r) ? 'เสร็จสิ้น' : META && META.status[r.status] || ''; }, textLines: textLines, show: show, home: home, view: function () { return VIEW; }, modal: modal, modalErr: modalErr, combo: combo, docsUpdated: docsUpdated, vendorForm: vendorForm, newFromWish: newFromWish, newFromRequest: newFromRequest,
     /** เปิดงานจากที่อื่น (การ์ดแจ้งเตือน) → หน้าเอกสารของงานนั้น */
     openJob: function (id, step) { openJob(id, step ? { step: step } : step === undefined ? {} : { docs: true }); return true; },
     openTab: function (id, tab) { if (VIEW === 'job' && E && !E.isNew && E.data.proc.proc_id === id) { if (E.tab !== tab) setTab(tab); return Promise.resolve(); } return openJob(id, { docs: true, tab: tab }); }, sideNow: function () { if (E && !E.isNew && VIEW === 'job') renderSide(); }, canWrite: canWrite,
     isOpen: function (id) { return VIEW === 'job' && !!E && !E.isNew && E.data.proc.proc_id === id; },
     /** สิทธิ์เปลี่ยนระหว่างเปิดงานอยู่ (ส่งต่อเครื่องหลัก) → วาดใหม่ให้ปุ่มบันทึกและออกเลขหายไป */
     relock: function () { if (E && !E.isNew) { E.canEdit = E.canEdit && canWrite(); if (!canWrite()) { E.canEdit = false; E.canVoid = false; } if (VIEW === 'job') renderStep(); } if (VIEW === 'home' && LIST && META) renderList(); },
+    /** สถานะการส่งงานร่างเปลี่ยน: รายการงานและงานที่เปิดอยู่แสดงตาม · เครื่องหลักรับไปแล้วเปิดเป็นงานจริง */
+    drafts: function () {
+      return refreshList().then(function () {
+        if (!E || E.isNew || !E.draft) return; var J = E, id = J.data.proc.proc_id, r = LIST.rows.filter(function (x) { return x.proc_id === id; })[0];
+        if (r) { if (JSON.stringify(r.draft) !== JSON.stringify(J.draft)) { J.draft = r.draft; if (r.draft && r.draft.state === 'taken') J.canEdit = J.canVoid = false; if (VIEW === 'job') { renderSide(); drawHead(); } } return; }
+        return flush(J).then(function () { if (J !== E || J.dirty) return; return run('apiProcGet', id, { log: false }).then(function (d) { var n = d.proc.proc_id; if (n === id || J !== E) return; POS[n] = POS[id]; if (VIEW === 'job') { toast('เครื่องหลักรับงานร่างนี้แล้ว เป็นงานรหัส ' + n); openJob(n, { step: J.step }); } else E = null; }); });
+      }).catch(function () { /* รอบหน้า */ });
+    },
+    /** เครื่องนี้เพิ่งเป็นหรือเลิกเป็นเครื่องหลัก: อ่านสิทธิ์แก้ไขของงานที่เปิดอยู่ใหม่ */
+    turned: function () { if (E && !E.isNew && VIEW === 'job') return openJob(E.data.proc.proc_id, { step: E.step }); if (VIEW === 'home' && LIST && META) renderList(); },
     openFolder: openFolder, when: thWhen, docNo: docNo, meta: function () { return META; }, formName: formName, docsOf: function (id) { return E && !E.isNew && E.data.proc.proc_id === id ? E.docs : null; },
     refresh: refreshList, jobs: function () { return LIST ? LIST.rows : []; }, flush: function () { return flush(E); }, isDirty: function () { return !!(E && !E.isNew && (E.dirty || E.saving)); },
     reset: function () { E = null; DRAFT = null; LIST = null; META = null; INFO = {}; POS = {}; TOUCH = {}; HIST = null; VIEW = 'home'; listSig = ''; $('page-proc').innerHTML = ''; } };

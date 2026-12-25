@@ -174,7 +174,7 @@
       .concat(D.bought.map(function (r, i) { return { r: r, i: i, got: 1 }; }).filter(function (x) { return !inBase[sig(x.r)] && hit(x.r); }))
       .sort(function (a, b) { return norm(a.r.item_name) < norm(b.r.item_name) ? -1 : norm(a.r.item_name) > norm(b.r.item_name) ? 1 : num(a.r.price) - num(b.r.price); });
     var last = null;
-    var html = '<div class="p-head"><h2>ยี่ห้อและราคา ' + rows.length + ' รายการ</h2><input class="search" id="br-q" type="search" placeholder="ค้นหาพัสดุ ยี่ห้อ หรือร้านค้า" aria-label="ค้นหายี่ห้อ" value="' + esc(BQ) + '"><label class="small"><input type="checkbox" id="br-off"' + (BOFF ? ' checked' : '') + '> แสดงที่เลิกใช้</label>' + (D.canWrite ? '<button class="btn primary" data-b="add">เพิ่มยี่ห้อและราคา</button>' : '') + '</div>' +
+    var html = (A.S.draftMode ? A.viewNote() : '') + '<div class="p-head"><h2>ยี่ห้อและราคา ' + rows.length + ' รายการ</h2><input class="search" id="br-q" type="search" placeholder="ค้นหาพัสดุ ยี่ห้อ หรือร้านค้า" aria-label="ค้นหายี่ห้อ" value="' + esc(BQ) + '"><label class="small"><input type="checkbox" id="br-off"' + (BOFF ? ' checked' : '') + '> แสดงที่เลิกใช้</label>' + (D.canWrite ? '<button class="btn primary" data-b="add">เพิ่มยี่ห้อและราคา</button>' : '') + '</div>' +
       '<p class="muted small br-note">ใช้เทียบราคาก่อนซื้อ ไม่กำหนดว่าต้องซื้อยี่ห้อใด และไม่ปรากฏในเอกสาร</p>' +
       (rows.length ? '<table class="jobs"><thead><tr><th>พัสดุ</th><th>ยี่ห้อ รุ่น คุณลักษณะ</th><th class="num">ราคา (บาท)</th><th>ร้านค้า</th><th>วันที่ของราคา</th><th></th></tr></thead><tbody>' + rows.slice(0, 500).map(function (x) {
         var r = x.r, first = norm(r.item_name) !== last; last = norm(r.item_name);
@@ -211,10 +211,10 @@
     if (!W) W = blankWish();
     var q = norm(WQ), rows = D.wishes.filter(function (w) { return (WF === 'all' || w.state === WF) && (!q || norm(join([w.wish_id, w.item_name, w.brand, w.spec, w.requester, w.activity_name, w.project_name], ' ')).indexOf(q) >= 0); });
     var ST = { waiting: ['รอดำเนินการ', 'warn'], in_job: ['อยู่ในงานแล้ว', 'ok'], cancelled: ['ยกเลิก', ''] }, PS = { draft: 'ร่าง', requested: 'ขอซื้อแล้ว', ordered: 'สั่งซื้อแล้ว', inspected: 'ตรวจรับแล้ว', issued: 'เบิกแล้ว' };
-var staff = D.isStaff, nWait = D.wishes.filter(function (w) { return w.state === 'waiting'; }).length;
-    var html = '<div class="p-head"><h2>' + (staff ? (nWait ? 'คำขอที่รอจัดซื้อ ' + nWait + ' รายการ' : 'ไม่มีคำขอค้าง') : 'รายการที่ฉันแจ้งไว้') + '</h2><input class="search" id="ws-q" type="search" placeholder="ค้นหาพัสดุ หรือชื่อผู้ขอ" aria-label="ค้นหาคำขอ" value="' + esc(WQ) + '"><select id="ws-f" aria-label="สถานะ">' +
-      [['waiting', 'รอจัดซื้อ'], ['in_job', 'อยู่ในงานแล้ว'], ['all', 'ทั้งหมด']].map(function (f) { return '<option value="' + f[0] + '"' + (WF === f[0] ? ' selected' : '') + '>' + f[1] + '</option>'; }).join('') + '</select>' + (FORM ? '' : '<button type="button" class="btn" data-w="open">' + (staff ? 'บันทึกคำขอแทนครู' : 'แจ้งพัสดุที่ต้องการ') + '</button>') + '</div>' +
-      (FORM ? '<section class="card" id="wish-form"><h3>' + (W.wish_id ? 'แก้ไขคำขอ' : 'บันทึกคำขอใหม่') + '</h3><div class="br-form">' +
+    var staff = D.isStaff, nWait = D.wishes.filter(function (w) { return w.state === 'waiting'; }).length;
+    var ro = !!A.S.draftMode, html = window.InboxUI.html() + '<div class="p-head"><h2>' + (staff ? (nWait ? 'คำขอที่รอจัดซื้อ ' + nWait + ' รายการ' : 'ไม่มีคำขอค้าง') : 'รายการที่ฉันแจ้งไว้') + '</h2><input class="search" id="ws-q" type="search" placeholder="ค้นหาพัสดุ หรือชื่อผู้ขอ" aria-label="ค้นหาคำขอ" value="' + esc(WQ) + '"><select id="ws-f" aria-label="สถานะ">' +
+      [['waiting', 'รอจัดซื้อ'], ['in_job', 'อยู่ในงานแล้ว'], ['all', 'ทั้งหมด']].map(function (f) { return '<option value="' + f[0] + '"' + (WF === f[0] ? ' selected' : '') + '>' + f[1] + '</option>'; }).join('') + '</select>' + (FORM || ro ? '' : '<button type="button" class="btn" data-w="open">' + (staff ? 'บันทึกคำขอแทนครู' : 'แจ้งพัสดุที่ต้องการ') + '</button>') + '</div>' + (ro ? A.viewNote() : '') +
+      (FORM && !ro ? '<section class="card" id="wish-form"><h3>' + (W.wish_id ? 'แก้ไขคำขอ' : 'บันทึกคำขอใหม่') + '</h3><div class="br-form">' +
       fld('wf-plan', 'กิจกรรมหรือโครงการ', inp('wf-plan', W.project_id ? W.activity_name : W.project_name, { ph: 'พิมพ์เพื่อค้นหากิจกรรม' }), '', W.project_id ? 'รหัส ' + esc(W.project_id) : 'เลือกจากรายการ หากไม่มีให้พิมพ์ชื่อเอง') +
       fld('wf-req', 'เจ้าของโครงการ', inp('wf-req', W.requester, { ph: 'ชื่อ-สกุล' }), '', D.canWrite ? 'เจ้าหน้าที่กรอกแทนได้' : '&nbsp;') +
       fld('wf-item', 'รายการพัสดุ', inp('wf-item', W.description, { ph: 'พิมพ์เพื่อค้นหาในทะเบียน' }), '', 'ชื่อกลาง ไม่ระบุยี่ห้อ เนื่องจากชื่อนี้ปรากฏในเอกสาร') +
@@ -229,11 +229,11 @@ var staff = D.isStaff, nWait = D.wishes.filter(function (w) { return w.state ===
       (rows.length ? '<table class="jobs"><thead><tr><th>พัสดุ</th><th>ผู้ขอ</th><th>รายละเอียดที่ต้องการ</th><th></th></tr></thead><tbody>' + rows.slice(0, 300).map(function (w) {
         return '<tr><td><b>' + A.link('item', window.LinkUI.itemKey(w), w.item_name) + '</b><div class="muted small">' + esc(money(w.qty) + ' ' + w.unit) + '</div></td><td>' + esc(w.requester) + '<div class="muted small">' + (w.project_id ? A.link('plan', w.project_id, w.activity_name || w.project_name) : esc(w.project_name)) + '</div></td><td>' + esc(join([w.brand, w.spec])) + '<div class="muted small">' + strictText(w) + (w.wish_reason ? ' · ' + esc(w.wish_reason) : '') + '</div></td>' +
           '<td class="end">' + (w.state !== 'waiting' ? '<span class="small muted">' + ST[w.state][0] + (w.job ? ' ' + esc((w.job.no ? 'เลขที่ ' + w.job.no : '') + ' ' + (PS[w.job.status] || '')) : '') + '</span>' : '') +
-          (w.can_edit ? '<button type="button" class="btn small ghost" data-w="edit" data-id="' + esc(w.wish_id) + '">แก้ไข</button>' + (w.state === 'waiting' ? '<button type="button" class="btn small ghost" data-w="cancel" data-id="' + esc(w.wish_id) + '">ยกเลิก</button>' : '') : '') +
+          (w.can_edit && !ro ? '<button type="button" class="btn small ghost" data-w="edit" data-id="' + esc(w.wish_id) + '">แก้ไข</button>' + (w.state === 'waiting' ? '<button type="button" class="btn small ghost" data-w="cancel" data-id="' + esc(w.wish_id) + '">ยกเลิก</button>' : '') : '') +
           (w.state === 'waiting' && D.canWrite !== false && staff && A.S.user && U().newFromWish ? '<button type="button" class="btn small" data-w="job" data-id="' + esc(w.wish_id) + '">สร้างงานจากคำขอนี้</button>' : '') + '</td></tr>';
       }).join('') + '</tbody></table>' : '<p class="muted">' + (q || WF !== 'waiting' ? 'ไม่พบคำขอที่ตรงกัน' : 'คำขอใหม่จะแสดงที่นี่') + '</p>') + '<p class="muted small br-note">ยี่ห้อที่ขอใช้ประกอบการจัดซื้อ ไม่ปรากฏในเอกสาร</p>';
     keepFocus(root, html, 'ws-q');
-    if (!FORM) return;
+    if (!FORM || ro) return;
     U().combo($('wf-plan'), { source: function () { return window.PlanUI.choices(); }, text: function (p) { return p.activity_name; }, sub: function (p) { return join([p.project_id, 'ปีงบประมาณ ' + p.fiscal_year, p.project_name]); }, extra: function (p) { return join([p.admin_group, p.owner_name], ' '); },
       onPick: function (p) {
         readWish(); W.project_id = String(p.project_id); W.activity_name = p.activity_name; W.project_name = p.project_name;
@@ -267,7 +267,9 @@ var staff = D.isStaff, nWait = D.wishes.filter(function (w) { return w.state ===
     }
     if (w && !w.__br) {
       w.__br = 1;
+      window.InboxUI.onChange(function () { if (FORM) readWish(); drawWish(); });
       w.addEventListener('click', function (e) {
+        var ib = e.target.closest('[data-ib]'); if (ib && !ib.disabled) return void Promise.resolve(window.InboxUI.click(ib)).catch(function (er) { toast(er.message, true); });
         var x = e.target.closest('[data-w]'); if (!x || saving) return; var a = x.getAttribute('data-w'), id = x.getAttribute('data-id');
         if (a === 'save') saveWish();
         else if (a === 'open') { FORM = true; drawWish(); $('wf-plan').focus(); }
@@ -291,7 +293,8 @@ var staff = D.isStaff, nWait = D.wishes.filter(function (w) { return w.state ===
     var root = $(which === 'wish' ? 'page-wish' : 'page-brand'), draw = which === 'wish' ? drawWish : drawBrand;
     if (which === 'wish' && W) readWish();
     var had = D ? JSON.stringify(D) : ''; if (D && !root.innerHTML) draw(); else if (!D) setTimeout(function () { if (!D && !root.innerHTML) root.innerHTML = '<p class="muted">กำลังเปิดข้อมูล</p>'; }, 500);
+    var L0 = which === 'wish' ? window.InboxUI.load().then(function () { if (D) drawWish(); }).catch(function () {}) : null; void L0;
     return load().then(function () { if (had && JSON.stringify(D) === had && root.innerHTML) return; if (which === 'wish' && W) readWish(); draw(); }).catch(function (e) { if (!D) root.innerHTML = '<div class="banner bad">' + esc(e.message) + '</div>'; });
   }
-  window.BrandUI = { thd: thd, show: show, load: load, ready: function () { return !!D; }, wishRow: wishRow, onLoad: function (f) { hook = f; }, waitingCount: function () { return D && D.isStaff ? D.wishes.filter(function (w) { return w.state === 'waiting'; }).length : 0; }, brandNames: brandNames, keepHtml: keepHtml, moveBrand: moveBrand, refs: refs, applyRef: applyRef, priceOf: priceOf, keepRow: keepRow, waiting: waiting, wantHtml: wantHtml, pickWishes: pickWishes, leaks: leaks, leakHtml: leakHtml };
+  window.BrandUI = { thd: thd, show: show, load: load, ready: function () { return !!D; }, wishRow: wishRow, onLoad: function (f) { hook = f; }, waitingCount: function () { return window.InboxUI.count() + (D && D.isStaff ? D.wishes.filter(function (w) { return w.state === 'waiting'; }).length : 0); }, brandNames: brandNames, keepHtml: keepHtml, moveBrand: moveBrand, refs: refs, applyRef: applyRef, priceOf: priceOf, keepRow: keepRow, waiting: waiting, wantHtml: wantHtml, pickWishes: pickWishes, leaks: leaks, leakHtml: leakHtml };
 })();

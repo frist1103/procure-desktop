@@ -36,17 +36,20 @@ class Gateway {
     this.token = '';
   }
 
-  async call(action, params) {
+  /** opt.timeoutMs: คำสั่งที่เว็บใช้เวลานาน เช่น รับข้อมูลทั้งฐาน */
+  async call(action, params, opt) {
     const body = Object.assign({ action }, params || {});
+    // เข้าด้วยบัญชีในเครื่องขณะไม่มีอินเทอร์เน็ต: ยังไม่มีบัตรผ่านของเว็บ ถือว่าออฟไลน์ ไม่ใช่ถูกให้ออกจากระบบ
+    if (this.soft && !this.token && !body.token && !/^(login|ping|device)$/.test(action)) throw new GatewayError('OFFLINE', 'ยังไม่ได้เชื่อมกับเว็บในการเข้าใช้ครั้งนี้');
     if (this.token && action !== 'login' && body.token === undefined) body.token = this.token;
     const ctl = new AbortController();
-    const timer = setTimeout(() => ctl.abort(), this.timeoutMs);
+    const limit = (opt && opt.timeoutMs) || this.timeoutMs, timer = setTimeout(() => ctl.abort(), limit);
     let res, text;
     try {
       res = await this.fetch(this.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body), redirect: 'follow', signal: ctl.signal });
       text = await res.text();
     } catch (e) {
-      if (e && e.name === 'AbortError') throw new GatewayError('TIMEOUT', 'เซิร์ฟเวอร์ตอบช้าเกิน ' + Math.round(this.timeoutMs / 1000) + ' วินาที');
+      if (e && e.name === 'AbortError') throw new GatewayError('TIMEOUT', 'เว็บตอบช้าเกิน ' + Math.round(limit / 1000) + ' วินาที');
       throw new GatewayError('OFFLINE', 'เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ (ตรวจอินเทอร์เน็ต)');
     } finally { clearTimeout(timer); }
     let out;
@@ -63,8 +66,9 @@ class Gateway {
   }
 
   ping() { return this.call('ping'); }
-  async login(username, password, device) {
-    const r = await this.call('login', { username, password, device });
+  /** ident: { device_id, device_key } ขึ้นทะเบียนเครื่องนี้กับเว็บเมื่อเข้าสำเร็จ */
+  async login(username, password, device, ident) {
+    const r = await this.call('login', Object.assign({ username, password, device }, ident || {}));
     this.token = r.data.token;
     return r;
   }

@@ -44,7 +44,7 @@ app.whenReady().then(async () => {
       ok(/ส่งต่อเครื่องหลักแล้ว/.test(await T('#l-notice')), 'หน้าเข้าสู่ระบบบอกว่าส่งต่อแล้ว'); await shot('handed');
       await js("document.getElementById('l-user').value='officer1';document.getElementById('l-pass').value='NewPass9999';document.getElementById('f-login').requestSubmit()");
       await until("document.querySelectorAll('#proc-list tr.p-card').length>=5", 'เข้าดูข้อมูลหลังส่งต่อ');
-      ok(/ดูข้อมูลได้อย่างเดียว/.test(await T('#stale')), 'แถบบอกว่าดูข้อมูลได้อย่างเดียว');
+      ok(/ดูข้อมูลได้อย่างเดียว/.test(await T('#nt')), 'แถบบอกว่าดูข้อมูลได้อย่างเดียว');
       const e = await js("window.api.proc('apiProcSave',[{proc:{subject:'x'},items:[],specs:[],committees:[],quotes:[]}]).then(r=>r.ok?'':r.error.code)");
       ok(e === 'READ_ONLY', 'บันทึกงานที่เครื่องเดิมไม่ได้ (' + e + ')');
       require('fs').writeFileSync(flag, '1'); await done;

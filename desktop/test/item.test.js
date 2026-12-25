@@ -118,7 +118,7 @@ test('เว็บรุ่นเก่ารับทะเบียนพั�
     await c.procCall('apiProcSaveVendor', [{ vendor_name: 'ร้านใหม่' }]);
     assert.strictEqual(await c.remote.tick(true), true, c.remote.st.error);
     assert.ok(m.st.pushes.some((p) => p.Vendor)); assert.ok(!m.st.pushes.some((p) => p.Item)); assert.ok(c.main.itemWait()['101-008']);
-    await assert.rejects(c.handoverRelease(), /ส่งสำเนาขึ้นเว็บไม่ครบ/, 'ส่งต่อเครื่องหลักไม่ได้ถ้าพัสดุยังไม่ขึ้นเว็บ');
+    await assert.rejects(c.handoverRelease(), /ส่งข้อมูลขึ้นเว็บไม่ครบ/, 'ส่งต่อเครื่องหลักไม่ได้ถ้าพัสดุยังไม่ขึ้นเว็บ');
     m.st.caps = ['item_upsert']; await c.remote.tick(true);
     assert.ok(m.st.pushes.some((p) => p.Item)); assert.deepStrictEqual(c.main.itemWait(), {});
   } finally { end(); }

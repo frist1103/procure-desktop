@@ -372,7 +372,11 @@
    "created_at",
    "updated_at",
    "last_login",
-   "note"
+   "note",
+   "kind",
+   "origin_id",
+   "origin_device",
+   "pw_at"
   ],
   "AppSessions": [
    "session_id",
@@ -548,6 +552,7 @@
   "action_date"
  ],
  "DATETIME_COLUMNS": [
+  "pw_at",
   "created_at",
   "updated_at",
   "at",
@@ -563,6 +568,7 @@
   "void_at"
  ],
  "TEXT_COLUMNS": [
+  "origin_id",
   "tax_id",
   "phone",
   "postcode",

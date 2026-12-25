@@ -63,7 +63,7 @@ function createMock() {
         const users = Object.keys(st.users).map((k) => {
           const salt = Buffer.from('salt-' + k).toString('base64');
           return { username: k, roles: st.users[k].roles.join(','), active: st.users[k].active === false ? 'FALSE' : 'TRUE', must_change: st.users[k].must_change ? 'TRUE' : 'FALSE', display_name: st.users[k].display_name || '',
-            pw_salt: salt, pw_iter: 2000, pw_hash: crypto.pbkdf2Sync(Buffer.from(st.users[k].password, 'utf8'), Buffer.from(salt, 'base64'), 2000, 32, 'sha256').toString('base64'), updated_at: st.users[k].updated_at || '' };
+            pw_salt: salt, pw_iter: 2000, pw_hash: crypto.pbkdf2Sync(Buffer.from(String(st.users[k].password || 'x'), 'utf8'), Buffer.from(salt, 'base64'), 2000, 32, 'sha256').toString('base64'), updated_at: st.users[k].updated_at || '' };
         });
         const more = (base, rows) => st.fullExport ? [...new Set(base.concat(...rows.map((r) => Object.keys(r))))] : base, pr = procs.map((d) => d.proc), it = [].concat(...procs.map((d) => d.items.map((i) => Object.assign({ proc_id: d.proc.proc_id }, i))));
         const T = {
@@ -103,13 +103,14 @@ function createMock() {
       case 'push_rows': {
         if (st.pushFail) return err(st.pushFail === 'offline' ? 'OFFLINE' : 'SERVER', 'ส่งไม่ได้');
         if (req.op === 'release') {
-          if (req.force) { if (!u.roles.includes('admin')) return err('FORBIDDEN', 'ปลดเครื่องหลักได้เฉพาะผู้ดูแลระบบ'); const old = st.claimed && st.claimed.device; st.claimed = { device: '', last: old }; return { ok: true, data: { released: true, forced: true, old } }; }
+          if (req.force) { if (!u.roles.includes('admin')) return err('FORBIDDEN', 'ปลดเครื่องหลักได้เฉพาะผู้ดูแลระบบ'); const old = st.claimed && st.claimed.device; st.claimed = { device: '', last: old }; if (st.errAfterRelease) return err('SERVER', 'Cannot convert undefined or null to object'); return { ok: true, data: { released: true, forced: true, old } }; }
           if (st.claimed && !st.claimed.device && st.claimed.last === req.device) return { ok: true, data: { released: true, again: true } };
           if (!st.claimed || req.device !== st.claimed.device) return err('NOT_MAIN', 'เครื่องนี้ไม่ใช่ตัวหลัก');
           const bad = Object.keys(req.counts || {}).filter((n) => st.web && st.web[n] && st.web[n].rows.length !== req.counts[n]);
           if (bad.length) return err('NOT_SYNCED', 'จำนวนแถวบนเว็บไม่ตรงกับเครื่อง: ' + bad.join(', '));
           st.claimed = { device: '', last: req.device }; st.releases = (st.releases || 0) + 1;
-          if (st.dropAfterRelease) { st.dropAfterRelease = false; return 'DROP'; }
+          if (st.errAfterRelease) return err('SERVER', 'Cannot convert undefined or null to object'); // เว็บทดสอบ v14: ปลดแล้วล้มตอนลงบันทึก
+          if (st.dropAfterRelease) { if (st.dropAfterRelease === 'offline') st.offline = true; st.dropAfterRelease = false; return 'DROP'; }
           return { ok: true, data: { released: true } };
         }
         if (!st.claimed || !st.claimed.device || req.device !== st.claimed.device) return err('NOT_MAIN', 'เครื่องนี้ไม่ใช่ตัวหลัก');
@@ -193,6 +194,7 @@ function createMock() {
     }
   }
 
+  let H18 = null; const v18 = () => { H18 = require('./mock18')(st, handle, ref, meta, stamp); };
   const server = http.createServer((rq, rs) => {
     let body = '';
     rq.on('data', (c) => { body += c; });
@@ -200,15 +202,15 @@ function createMock() {
       if (st.offline) { rq.socket.destroy(); return; }
       if (st.html) { rs.writeHead(200, { 'Content-Type': 'text/html' }); rs.end('<html>Sign in</html>'); return; }
       let out, act = '';
-      try { const q = JSON.parse(body); act = q.action; out = handle(q); } catch (e) { out = err('BAD_JSON', 'คำขอไม่ใช่ JSON'); }
+      try { const q = JSON.parse(body); act = q.action; out = (H18 || handle)(q); } catch (e) { if (process.env.MOCK_LOG) console.log('open MOCK', e.stack); out = err('BAD_JSON', 'คำขอไม่ใช่ JSON'); }
       if (out === 'DROP') { rq.socket.destroy(); return; } // เซิร์ฟเวอร์ทำแล้วแต่คำตอบหายกลางทาง
       Object.assign(out, { api_version: '1', ms: 1, server_time: stamp(st.now) });
       const send = () => { rs.writeHead(200, { 'Content-Type': 'application/json' }); rs.end(JSON.stringify(out)); };
       // จำลองเซิร์ฟเวอร์ช้า: st.slow = { action: 'doc_assets', ms: 500 }
-      if (st.slow && st.slow.action === act) setTimeout(send, st.slow.ms); else send();
+      if (st.slow && (st.slow.action === act || st.slow.action === '*')) setTimeout(send, st.slow.ms); else send();
     });
   });
-  return { st, server, listen: () => new Promise((r) => server.listen(0, '127.0.0.1', () => r('http://127.0.0.1:' + server.address().port + '/exec'))), close: () => new Promise((r) => server.close(r)), stamp };
+  return { st, v18, server, listen: () => new Promise((r) => server.listen(0, '127.0.0.1', () => r('http://127.0.0.1:' + server.address().port + '/exec'))), close: () => new Promise((r) => server.close(r)), stamp };
 }
 
 module.exports = { createMock };

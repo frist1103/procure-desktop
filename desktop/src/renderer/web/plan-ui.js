@@ -124,6 +124,7 @@
   function draw() {
     if (!OV) return;
     var d = OV, years = {}, html = '';
+    if (A.S.draftMode) html += A.viewNote();
     if (MSG) html += '<div class="banner ' + (MSG.bad ? 'bad' : 'info') + '" role="status">' + esc(MSG.t) + '</div>';
     if (PV) html += previewHtml();
     if (d.sync) html += holdHtml(d);

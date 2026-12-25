@@ -41,10 +41,11 @@ class Backups {
   /** ถ่ายสำเนา — คืนชื่อชุด หรือ null ถ้าข้าม (ไม่มีไฟล์ หรือสำรองแบบวันละครั้งไปแล้ว) */
   snapshot(reason) {
     reason = String(reason || 'manual').toLowerCase().replace(/[^a-z-]/g, '') || 'manual';
-    const now = this.now();
+    let now = this.now();
     if (DAILY_REASONS.includes(reason) && this.list().some((b) => b.at.slice(0, 10) === thaiDay(now))) return null;
     const src = (this.files() || []).filter((f) => f && fs.existsSync(f));
     if (!src.length) return null;
+    const last = (this.list()[0] || { name: '' }).name.slice(0, 19); while (last && stamp(now) === last) now = new Date(now.getTime() + 1); // สองชุดในมิลลิวินาทีเดียวกัน: ชุดหลังต้องเรียงทีหลัง
     const name = stamp(now) + '-' + reason;
     const tmp = path.join(this.dir, '.tmp-' + name);
     fs.mkdirSync(tmp, { recursive: true });

@@ -5,9 +5,9 @@
   var $ = function (id) { return document.getElementById(id); };
   var esc = function (s) { return String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
   var toastTimer = null;
-  function toast(msg, bad) {
+  function toast(msg, bad, ms) {
     var t = $('toast'); t.textContent = msg; t.className = 'toast' + (bad ? ' bad' : ''); t.hidden = false;
-    clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.hidden = true; }, bad ? 6000 : 3000);
+    clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.hidden = true; }, ms || (bad ? 6000 : 3000));
   }
   function rowsOf(t) { if (!t) return []; if (Array.isArray(t)) return t; return t.rows.map(function (r) { var o = {}; t.cols.forEach(function (c, i) { o[c] = r[i]; }); return o; }); }
   var S = { user: null, ref: null, appVersion: '', perf: {} };
@@ -52,7 +52,9 @@
   function loadShow(key, msg, opt) { opt = opt || {}; LOADS[key] = { msg: msg, sub: opt.sub, now: !!opt.now }; order = order.filter(function (k) { return k !== key; }); order.push(key); render(); }
   function loadHide(key) { if (LOADS[key]) { delete LOADS[key]; render(); } }
   function withLoad(key, msg, p, opt) { loadShow(key, msg, opt); return p.then(function (v) { loadHide(key); return v; }, function (e) { loadHide(key); throw e; }); }
+  /** บอกว่าหน้านี้ดูได้อย่างเดียว ข้อมูล ณ เวลาใด และแก้ไขได้ที่เครื่องใด */
+  function viewText(ref) { var m = window.MainUI ? window.MainUI.data() : {}, at = ref ? m.updatedAt : (m.view || {}).at; return 'ดูได้อย่างเดียว' + (at ? ' ข้อมูล ณ ' + window.MainUI.when(at) : '') + ' แก้ไขได้ที่เครื่องหลัก' + (S.mainName ? ' (' + S.mainName + ')' : ''); }
   // split = รายการซ้าย งานขวา · caps = คำสั่งที่โปรแกรมยังทำไม่ได้ (ซ่อนปุ่ม)
-  window.App = { split: true, caps: { log: false, addVendor: false, addDept: false }, $: $, esc: esc, run: run, busyBar: function (d) { pending += d; bar(); }, toast: toast, rowsOf: rowsOf, has: has, S: S, idb: idb, go: function () {}, loadShow: loadShow, loadHide: loadHide,
+  window.App = { split: true, caps: { log: false, addVendor: false, addDept: false }, $: $, esc: esc, viewText: function (r) { return esc(viewText(r)); }, viewNote: function (r) { return '<p class="vw-n">' + esc(viewText(r)) + '</p>'; }, run: run, busyBar: function (d) { pending += d; bar(); }, toast: toast, rowsOf: rowsOf, has: has, S: S, idb: idb, go: function () {}, loadShow: loadShow, loadHide: loadHide,
     withLoad: withLoad, navToken: function () { return 0; }, isCurrent: function () { return true; }, resetCache: function () { mem = {}; } };
 })();

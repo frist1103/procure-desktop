@@ -23,6 +23,11 @@ const secretBox = {
   decrypt(b64) { return safeStorage.decryptString(Buffer.from(String(b64), 'base64')); }
 };
 
+/** รหัสประจำ Windows ของเครื่องนี้ (แฮช) ใช้รู้ว่าโฟลเดอร์ข้อมูลถูกคัดลอกมาจากเครื่องอื่น อ่านไม่ได้ = ข้ามการตรวจ */
+function winId() {
+  if (process.platform !== 'win32') return ''; try { const m = String(require('child_process').execFileSync('reg', ['query', 'HKLM\\SOFTWARE\\Microsoft\\Cryptography', '/v', 'MachineGuid', '/reg:64'], { windowsHide: true, timeout: 3000 })).match(/MachineGuid\s+REG_SZ\s+(\S+)/); return m ? require('crypto').createHash('sha256').update('procure:' + m[1]).digest('hex').slice(0, 24) : ''; } catch (e) { return ''; }
+}
+
 function createWindow() {
   win = new BrowserWindow({
     width: 1280, height: 800, minWidth: 960, minHeight: 600, title: 'ระบบจัดซื้อพัสดุ', autoHideMenuBar: true,
@@ -73,7 +78,7 @@ function boot(opt) {
     allowLocal: !!opt.allowLocal && !app.isPackaged,
     docRoot: opt.docRoot || path.join(app.getPath('documents'), 'ระบบจัดซื้อพัสดุ'),
     pdf: opt.pdf,
-    appVersion: require('../../package.json').version,
+    appVersion: require('../../package.json').version, machineId: opt.machineId !== undefined ? opt.machineId : winId(),
     onState: (s) => { if (win && !win.isDestroyed()) win.webContents.send('state', s); },
     onActivity: (a) => { if (win && !win.isDestroyed()) win.webContents.send('activity', a); },
     onDocJob: (j) => { if (win && !win.isDestroyed()) win.webContents.send('docjob', j); }
@@ -107,8 +112,7 @@ function boot(opt) {
   handle('docFs', (op, a) => dfs.call(op, a));
   // หน้าฐานข้อมูล (ผู้ดูแลระบบ): ส่งออก = เขียนไฟล์ลงโฟลเดอร์ดาวน์โหลดแล้วชี้ให้เห็น
   handle('db', async (op, a) => {
-    if (!client.isLocal()) throw new GatewayError('NOT_LOCAL', 'หน้าฐานข้อมูลใช้ได้เมื่อเครื่องนี้เป็นเครื่องหลัก (ตั้งค่า > ข้อมูลในเครื่อง)');
-    const r = (await client._gateway().call('db', { op, args: [a || {}] })).data;
+    const r = client.isLocal() ? (await client._gateway().call('db', { op, args: [a || {}] })).data : await client.viewCall('db', { op, args: [a || {}] });
     if (op === 'xlsx') { await save(r.name, r.buf); return { name: r.name, rows: r.rows }; }
     if (op === 'edit' || op === 'undo') await client.sync().catch(() => null);
     return r;
@@ -123,7 +127,7 @@ function boot(opt) {
   handle('changePassword', (o, n) => client.changePassword(o, n));
   handle('recoverPassword', (u, c, p) => client.recoverPassword(u, c, p));
   handle('recoveryCodeNew', () => client.recoveryCodeNew());
-  handle('sync', (opt) => client.sync(opt));
+  handle('sync', async (opt) => { if (client.machine.draftMode()) await client.machine.otherTick().catch(() => {}); return client.sync(opt); });
   handle('logout', () => client.logout());
   handle('listProcs', (opt) => client.listProcs(opt));
   handle('getProc', (id) => client.getProc(id));
@@ -161,8 +165,16 @@ function boot(opt) {
   handle('docRefresh', () => client.docs.refreshAssets().then((a) => a.templates.filter((t) => t.b64).length));
   handle('mainInfo', () => client.mainInfo());
   handle('mainMigrate', () => client.migrateAll());
-  handle('mainHandover', () => client.handoverRelease());
+  handle('mainHandover', (to) => client.handoverRelease(to));
   handle('mainForceRelease', () => client.forceRelease());
+  handle('updateData', (u, p) => client.updateData(u, p));
+  handle('accountNew', (o) => client.accountNew(o));
+  handle('accountRename', (n) => client.accountRename(n));
+  handle('machine', async (op, a) => { // เครื่องหลักและสิทธิ์ออกเลข
+    const M = client.machine; a = a || {};
+    if (op === 'status') { await M.right('status'); return client.getState(); } if (op === 'ask') return M.ask(a.note); if (op === 'unask') return M.unask(); if (op === 'take') return M.take(); if (op === 'decline') return M.decline(a.note); if (op === 'info') { client.state.info = ''; return true; }
+    if (op === 'broken_info') return M.brokenInfo(a.username, a.password); if (op === 'broken') return M.replaceBroken(a.numbers); if (op === 'late_seen') return M.lateSeen(); if (op === 'send') { const n = await M.sendDrafts(); await client.heartbeat(); return n; } if (op === 'view') return M.refreshView(true); throw new GatewayError('UNKNOWN_ACTION', 'ไม่รู้จักคำสั่ง ' + op);
+  });
   handle('backupNow', () => client.backupNow());
   handle('backupOpen', () => { fs.mkdirSync(client.backups.dir, { recursive: true }); return shell.openPath(client.backups.dir); });
   handle('appInfo', () => ({ version: require('../../package.json').version, dataDir: client.dataDir }));

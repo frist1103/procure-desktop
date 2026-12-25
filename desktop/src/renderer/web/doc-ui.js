@@ -80,7 +80,7 @@
     if (!CUR || !$('dx')) return; build(); crumbs(); side(); forms();
     var m = $('dx-m'), top = keep ? m.scrollTop : 0, s = sorting(), c = cols(), h = '';
     Object.keys(SEL).forEach(function (r) { if (!ROWS.some(function (x) { return x.r === r; })) delete SEL[r]; });
-    if (!ROWS.length) h = '<p class="dx-e">' + (HITS ? 'ไม่พบรายการที่ตรงกับการค้นหา' : CUR.rel ? 'โฟลเดอร์นี้ว่าง' : 'ยังไม่มีเอกสาร เอกสารที่จัดทำจากหน้างานจัดซื้อจะแสดงที่นี่') + '</p>';
+    if (!ROWS.length) h = '<p class="dx-e">' + (HITS ? 'ไม่พบรายการที่ตรงกับการค้นหา' : CUR.rel ? 'โฟลเดอร์นี้ว่าง' : '' + (A.S.draftMode ? 'ไม่มีไฟล์เอกสารในเครื่องนี้ เอกสารของงานจัดทำและเก็บอยู่ที่เครื่องหลัก' : 'ยังไม่มีเอกสาร เอกสารที่จัดทำจากหน้างานจัดซื้อจะแสดงที่นี่') + '') + '</p>';
     else if (VIEW === 'icon') h = '<div class="dx-g">' + ROWS.map(function (x, i) { return '<div class="gi" role="option" id="dxr' + i + '" data-i="' + i + '" aria-selected="' + !!SEL[x.r] + '" title="' + esc(x.file) + '">' + icon(x.ic) + '<span class="gn">' + esc(x.n) + '</span>' + (x.sub ? '<small>' + esc(x.no ? 'เลขที่ ' + x.no : x.sub) + '</small>' : '') + '</div>'; }).join('') + '</div>';
     else h = '<div class="dx-t c' + (HITS ? 5 : isYear(CUR.rel) ? 'y' : 4) + '"><div class="xr dh">' + c.map(function (x) { return '<span class="' + (x[2] || '') + '">' + (x[0] ? '<button type="button" data-sort="' + x[0] + '"' + (s.k === x[0] ? ' class="on" aria-label="' + x[1] + (s.d > 0 ? ' เรียงจากน้อยไปมาก' : ' เรียงจากมากไปน้อย') + '"' : '') + '>' + x[1] + (s.k === x[0] ? '<i aria-hidden="true">' + (s.d > 0 ? '▲' : '▼') + '</i>' : '') + '</button>' : x[1]) + '</span>'; }).join('') + '</div>' +
       ROWS.map(function (x, i) {

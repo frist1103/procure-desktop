@@ -11,7 +11,8 @@
   function xi(n) { var x = (n.match(/\.([^.]+)$/) || [])[1] || ''; return '<i class="xi xi-' + (/^docx?$/i.test(x) ? 'w' : /^pdf$/i.test(x) ? 'p' : /^(xlsx?|csv)$/i.test(x) ? 'x' : /^(jpe?g|png|gif|webp|heic|bmp|tiff?)$/i.test(x) ? 'i' : 'g') + '" aria-hidden="true"></i>'; }
   function load(id) { if (BUSY[id]) return BUSY[id]; return BUSY[id] = api('list', { id: id }).then(function (d) { D[id] = d; delete BUSY[id]; U().sideNow(); }, function (e) { delete BUSY[id]; D[id] = D[id] || { kinds: [], files: [], lost: [] }; bad(e); }); }
   function html(id) {
-    var d = D[id], w = U().canWrite() && !A.S.readOnly;
+    var d = D[id], w = U().canWrite() && !A.S.readOnly && !A.S.draftMode;
+    if (A.S.draftMode && !d.files.length) return '';
     return (d.lost.length ? '<div class="banner warn">มี ' + d.lost.length + ' ไฟล์หายไปจากโฟลเดอร์ของงาน แต่ยังมีสำเนาในเครื่อง<div class="acts"><button type="button" class="btn small" data-at="restore">นำสำเนากลับมา</button></div></div>' : '') + d.kinds.map(function (k) {
       var a = d.files.filter(function (f) { return f.kind === k; });
       return '<section class="at-k" data-kind="' + esc(k) + '"><h4><span>' + esc(k) + (a.length ? ' <small>' + a.length + ' ไฟล์</small>' : '') + '</span>' + (w ? '<button type="button" class="btn small" data-at="pick">เพิ่มไฟล์</button>' : '') + '</h4>' + (a.length ? a.map(function (f) { return '<div class="at-f" data-p="' + esc(f.p) + '">' + xi(f.n) + '<button type="button" class="nm" data-at="open" title="เปิดไฟล์นี้">' + esc(f.n) + '</button><span>' + when(f.t) + '</span><span class="z">' + size(f.s) + '</span></div>'; }).join('') : '<p class="muted small">' + (w ? 'ลากไฟล์มาวางที่นี่ได้' : 'ยังไม่มีไฟล์') + '</p>') + '</section>';
@@ -36,7 +37,7 @@
       box.innerHTML = '<div data-att="' + esc(id) + '"></div>'; box.__h = ''; var el = box.firstChild;
       el.addEventListener('click', function (e) { var b = e.target.closest('[data-at]'); if (b) act(b.getAttribute('data-at'), b); });
       var over = null, off = function () { if (over) over.classList.remove('over'); over = null; };
-      el.addEventListener('dragover', function (e) { if (!U().canWrite()) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; var k = e.target.closest('[data-kind]'); if (k !== over) { off(); over = k; if (k) k.classList.add('over'); } });
+      el.addEventListener('dragover', function (e) { if (!U().canWrite() || A.S.draftMode) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; var k = e.target.closest('[data-kind]'); if (k !== over) { off(); over = k; if (k) k.classList.add('over'); } });
       el.addEventListener('dragleave', function (e) { if (!el.contains(e.relatedTarget)) off(); });
       el.addEventListener('drop', function (e) { e.preventDefault(); var k = over; off(); if (!k) return; var ps = Array.prototype.map.call(e.dataTransfer.files, function (f) { return window.api.filePath(f); }).filter(Boolean); if (ps.length) add(k.getAttribute('data-kind'), ps); });
     }

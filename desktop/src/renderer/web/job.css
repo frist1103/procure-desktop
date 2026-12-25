@@ -234,3 +234,15 @@ a.lk { color:var(--blue-d); text-decoration:none; } a.lk:hover { text-decoration
 
 /* หน้าทางลัด: รายการเมนูแยกหมวด ชื่อหมวดอยู่ซ้าย รายการอยู่ขวา */
 @media (max-width:1180px) { .shell-top .right { min-width:0; } #sv { overflow:hidden; text-overflow:ellipsis; min-width:0; } #btn-settings { flex:none; } .bk1 { padding:0 6px 0 2px; } }
+
+/* เครื่องหลักและการออกเลข */
+.mc-n { font-size:22px; margin:2px 0 6px !important; } .mc-n b { font-weight:700; color:var(--blue-d); overflow-wrap:anywhere; } .mc-n span { font-size:16px; color:var(--ink2); }
+.mc-r { display:flex; gap:10px; align-items:flex-start; border-left:4px solid var(--blue); background:var(--blue-s); padding:10px 14px; border-radius:0 8px 8px 0; margin:12px 0 !important; font-size:15.5px; line-height:1.55; } .mc-r.ok { border-color:var(--grn); background:var(--grn-s); color:var(--grn); } .mc-r.bad { border-color:var(--red); background:var(--red-s); color:var(--red); } .mc-r .spin { margin-top:4px; flex:none; }
+.mc-l { margin:8px 0 12px; padding-left:20px; } .mc-l li { margin:5px 0; line-height:1.55; } .mc-f { display:block; margin:12px 0 0; font-weight:600; font-size:15px; } .mc-f .p-in { width:100%; margin-top:5px; font-weight:400; box-sizing:border-box; } .mc-g { display:grid; grid-template-columns:1fr 1fr; gap:0 16px; }
+.mc-c { margin:12px 0 0; color:var(--ink2); min-height:22px; font-variant-numeric:tabular-nums; } .mc-t .p-in { width:120px; text-align:right; } .modal h4 { margin:14px 0 4px; font-size:16px; } #mc details { margin:14px 0 0; } #mc summary, #m-table summary { cursor:pointer; color:var(--blue); }
+.nt-x { margin-left:auto; border:0; background:none; font-size:20px; line-height:1; color:inherit; cursor:pointer; width:32px; height:32px; border-radius:6px; flex:none; } .nt-x:hover { background:rgba(20,34,60,.08); } #nt { padding:4px 10px 4px 16px; min-height:40px; box-sizing:border-box; } #nt .sbtn { padding:4px 12px; background:#fff; flex:none; }
+.stat .mc-b { margin-left:auto; font-size:13.5px; color:var(--ink2) !important; font-weight:400 !important; padding:0 14px; border-left:1px solid var(--ln); max-width:46vw; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .stat .mc-b:hover { color:var(--blue-d); text-decoration:underline; } .stat .mc-b[hidden] { display:none; } #stat .mc-b:not([hidden]) + #sv { margin-left:0; border-left:1px solid var(--ln); }
+#l-dev { margin-top:18px; border-top:1px solid var(--bd2); padding-top:14px; } #l-dev[hidden] { display:none; } #l-dev .hint { margin:0 0 10px; } .auth .hint.ok { color:var(--grn); } .auth .hint.bad { color:var(--red); } .auth .note1 { font-size:14px; }
+.dft { display:inline-block; font-size:13px; font-weight:600; color:var(--blue-d); background:var(--blue-s); border-radius:5px; padding:0 7px; margin-right:6px; } .dft.bad { color:var(--red); background:var(--red-s); }
+.vw-n { margin:0 0 10px; font-size:14px; color:var(--ink2); }
+#mc h3:not(:first-child) { margin-top:26px; } #mc .row { margin:12px 0 8px; } #mc .lk-f { margin-bottom:4px; }

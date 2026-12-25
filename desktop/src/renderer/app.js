@@ -21,7 +21,7 @@ async function btnBusy(btn, label, fn) {
 function showErr(m) {
   if (m && S.screen === 'main') { A.toast(m, true); m = ''; }
   // ล็อกอิน/ตั้งรหัส: ข้อความอยู่เหนือปุ่มที่เพิ่งกด
-  const go = { login: $('f-rec').hidden ? 'l-go' : 'r-go', must_change: 'mu-go' }[S.screen];
+  const go = { login: !$('f-new').hidden ? 'n-go' : $('f-rec').hidden ? 'l-go' : 'r-go', must_change: 'mu-go' }[S.screen];
   if (go && !settingsOpen) $(go).before($('err')); else $('oberr').after($('err'));
   $('err').textContent = m || ''; $('err').classList.toggle('hidden', !m);
 }
@@ -36,8 +36,8 @@ function when(iso) {
 let sv = 'ok'; let svT = null;
 function drawSaved() {
   const el = $('sv'); if (S.screen !== 'main') { el.textContent = ''; return; }
-  el.className = sv === 'err' ? 'bad' : '';
-  el.textContent = sv === 'err' ? 'บันทึกไม่สำเร็จ' : sv === 'busy' ? 'กำลังบันทึก' : '✓ ' + (local() ? 'บันทึกในเครื่องแล้ว' : 'บันทึกแล้ว') + (S.lastBackup ? ' · สำรองล่าสุด' + when(S.lastBackup) : '');
+  el.className = sv === 'err' ? 'bad' : ''; if (!local()) { el.textContent = window.MainUI.saved(sv); return; }
+  el.textContent = sv === 'err' ? 'บันทึกไม่สำเร็จ' : sv === 'busy' ? 'กำลังบันทึก' : (S.readOnly ? '' : '✓ ') + (S.readOnly ? 'หยุดบันทึกไว้ก่อน' : 'บันทึกในเครื่องแล้ว') + (S.lastBackup ? ' · สำรองล่าสุด' + when(S.lastBackup) : '');
 }
 /** busy ขึ้นเมื่อเกินครึ่งวินาที ไม่ให้ข้อความกะพริบทุกครั้งที่พิมพ์ */
 A.saved = (s) => { clearTimeout(svT); if (s === 'busy') { svT = setTimeout(() => { sv = 'busy'; drawSaved(); }, 1500); return; } sv = s; drawSaved(); };
@@ -105,7 +105,7 @@ function setView(v, o) {
   if (v === 'set') return openSettings();
   if (v !== 'home' && !$('page-' + v)) return;
   if (v !== view || settingsOpen) A.mark();
-  const moved = v !== view || settingsOpen; view = v; settingsOpen = false; layout(); if (moved) { const p = $('page-' + v); window.FX.enter(v === 'proc' || v === 'doc' || v === 'home' ? [...p.querySelectorAll('#ed-mid, #nw-r, .p-head, .dx-b, .hm-a')].find((x) => x.offsetParent) : p); } // ตารางยาวไม่ขยับทั้งแผ่น (กินแรม)
+  const moved = v !== view || settingsOpen; view = v; settingsOpen = false; layout(); window.MainUI.bar(); if (moved) { const p = $('page-' + v); window.FX.enter(v === 'proc' || v === 'doc' || v === 'home' ? [...p.querySelectorAll('#ed-mid, #nw-r, .p-head, .dx-b, .hm-a')].find((x) => x.offsetParent) : p); } // ตารางยาวไม่ขยับทั้งแผ่น (กินแรม)
   const g = pageOf(v); if (g.show && (v !== 'proc' || procShown)) g.show(o); drawAddr();
 }
 /** หน้าที่เปิดอยู่ (คู่มือใช้หาหัวข้อที่ตรงกัน) */
@@ -181,16 +181,16 @@ async function showProc() {
   return refBusy;
 }
 
+const S0 = {};
 function render(s) {
   const was = S.screen; S = s;
   if (!booted && s.screen === 'setup' && s.settings.gatewayUrl) return; // ยังเปิดไม่เสร็จ
   A.caps = { log: local(), addVendor: local(), addDept: local(), addItem: local() };
-  A.S.isLocal = local(); const ro = !!s.readOnly && s.screen === 'main'; if (A.S.readOnly !== ro) { A.S.readOnly = ro; if (procShown) window.ProcUI.relock(); }
+  A.S.isLocal = local(); A.S.view = !local() && !!(s.machine && s.machine.view); const dm = !!s.draftMode && s.screen === 'main', dk = local() + '|' + dm + '|' + A.S.view, turned = A.S.dk !== undefined && A.S.dk !== dk; A.S.dk = dk; A.S.draftMode = dm; A.S.mainName = window.MainUI && s.machine && s.machine.holder ? s.machine.holder.name : ''; const ro = !!s.readOnly && s.screen === 'main'; if (A.S.readOnly !== ro) { A.S.readOnly = ro; if (procShown) window.ProcUI.relock(); }
   layout();
   $('envbar').classList.toggle('hidden', s.settings.env !== 'test'); window.FX.set(s.settings.fx !== false);
   drawUser();
-  $('warn').textContent = s.warning || ''; $('warn').classList.toggle('hidden', !s.warning);
-  drawSaved(); drawNet(); drawRecover();
+  drawSaved(); drawNet(); drawRecover(); drawDev(); if (window.MainUI) window.MainUI.state(s); if (turned && s.screen === 'main' && procShown) turnedMain(); else { const ds = JSON.stringify((s.machine || {}).drafts || 0) + s.lastSync; if (s.draftMode && procShown && S0.ds !== ds) window.ProcUI.drafts(); S0.ds = ds; }
   $('l-notice').textContent = s.notice || ''; $('l-notice').hidden = !s.notice;
   const errs = local() ? [] : s.outboxErrors || [];
   $('oberr-msg').textContent = errs.length ? 'มีงานที่ส่งขึ้นเว็บไม่ได้ ' + errs.length + ' รายการ: ' + errs.map((e) => e.proc_id + ' ' + e.error).join(' | ') : '';
@@ -198,7 +198,8 @@ function render(s) {
   if (s.screen !== 'main') {
     if (s.error) showErr(s.error); else if (was !== s.screen) showErr('');
     if (procShown) { procShown = false; window.ProcUI.reset(); window.DocUI.reset(); window.LinkUI.reset(); window.HomeUI.reset(); Tools.all().forEach((t) => { if (t.page && t.page.reset) t.page.reset(); }); BACK.length = 0; FWD = []; view = 'home'; setSec = 'doc'; A.unpop(); }
-    if (was !== s.screen && s.screen === 'login' && !settingsOpen) $('l-user').focus();
+    if (was !== s.screen && s.screen === 'must_change' && S0.pw) { $('m-old').value = S0.pw; $('m-old-l').hidden = true; $('m-new').focus(); }
+    if (was !== s.screen && s.screen === 'login') { devMsg = null; openNew(false); openHelp(false); showPw(false); $('m-old').value = ''; $('m-old-l').hidden = false; if (!$('l-user').value) $('l-user').value = s.settings.lastUser || ''; focusLogin(); }
     return;
   }
   if (was !== 'main') { showErr(''); settingsOpen = false; layout(); }
@@ -212,35 +213,27 @@ function drawNet() {
     if (window.RegUI) window.RegUI.badge(S.planHold || 0);
     $('lastsync').textContent = ''; $('pending').textContent = S.pushWaiting ? '· มีงานรอส่งสำเนา' : ''; $('net-err').textContent = '';
     $('btn-sync').textContent = 'ส่งสำเนาขึ้นเว็บทันที';
-    const bkOld = S.lastBackup && Date.now() - new Date(S.lastBackup) > 3 * 864e5;
-    const msg = S.readOnly ? 'กำลังส่งต่อเครื่องหลัก เครื่องนี้หยุดบันทึกงานและออกเลขไว้ก่อน จะยืนยันกับเว็บเองเมื่อมีอินเทอร์เน็ต' : S.pushStale ? 'ส่งสำเนาข้อมูลขึ้นเว็บไม่ได้มา ' + (S.pushStaleDays || 1) + ' วันแล้ว ข้อมูลยังอยู่ครบในเครื่องนี้ เชื่อมต่ออินเทอร์เน็ตแล้วกดส่งสำเนา หรือแจ้งผู้ดูแลระบบ'
-      : bkOld ? 'ยังไม่ได้สำรองข้อมูลมาหลายวัน กดสำรองได้ที่ ตั้งค่า > สำรองข้อมูล' : '';
-    $('stale').classList.toggle('hidden', !main || !msg); $('stale-msg').textContent = msg; $('stale-btn').hidden = !S.pushStale;
     $('mig').classList.add('hidden');
     return;
   }
-  const ro = S.readOnly && S.readOnly.state === 'released';
-  $('stale').classList.toggle('hidden', !main || !ro); $('stale-btn').hidden = true;
-  if (ro) $('stale-msg').textContent = 'เครื่องนี้ส่งต่อเครื่องหลักไปเครื่องอื่นแล้ว ดูข้อมูลได้อย่างเดียว';
   $('mig').classList.toggle('hidden', !main || !S.migrateOffer || !!S.pending);
   $('net').textContent = S.online === false ? 'ติดต่อเว็บไม่ได้ขณะนี้' : S.online ? 'ติดต่อเว็บได้' : '';
   $('lastsync').textContent = S.syncing ? '· กำลังรับส่งข้อมูล' : S.lastSync ? '· รับส่งข้อมูลล่าสุด' + when(S.lastSync) : '';
   $('pending').textContent = S.pending ? '· รอส่งขึ้นเว็บ ' + S.pending + ' รายการ' : '';
   $('net-err').textContent = main ? S.error || '' : '';
 }
-$('stale-btn').onclick = () => btnBusy($('stale-btn'), 'กำลังส่ง…', async () => { await flush(); await run('sync', { full: false, push: true }); S = await run('state'); drawNet(); });
 $('mig-btn').onclick = () => { openSettings('local'); setTimeout(() => { if (!$('m-migrate').classList.contains('hidden')) $('m-migrate').click(); }, 300); };
 
 // ---------- ตั้งค่า ----------
 /** หมวดของหน้าตั้งค่า (เมนูซ้าย) */
-const SETS = [['doc', 'เอกสาร', 'd'], ['backup', 'สำรองข้อมูล', 'd'], ['screen', 'หน้าจอ', 'd'], ['prog', 'โปรแกรม', 'd'], ['web', 'เชื่อมกับเว็บ', 'a'], ['local', 'ข้อมูลในเครื่อง', 'a'], ['tpl', 'แม่แบบเอกสารและไฟล์บันทึก', 'a']];
+const SETS = [['doc', 'เอกสาร', 'd'], ['backup', 'สำรองข้อมูล', 'd'], ['screen', 'หน้าจอ', 'd'], ['prog', 'โปรแกรม', 'd'], ['local', 'เครื่องหลักและการออกเลข', 'd'], ['web', 'เชื่อมกับเว็บ', 'a'], ['tpl', 'แม่แบบเอกสารและไฟล์บันทึก', 'a']];
 function drawSet() {
   const main = S.screen === 'main', sec = main ? setSec : 'web'; // ครั้งแรกที่ยังไม่มีลิงก์ หรือเปิดจากหน้าล็อกอิน: เห็นเฉพาะที่ใช้ได้
   $('set-l').hidden = !main; $('adm-in').hidden = !main; $('pk-box').hidden = !local();
   document.querySelectorAll('#set-r [data-sec]').forEach((x) => { x.hidden = x.dataset.sec !== sec; });
-  if (main) A.side($('set-l'), 'set', [['d', 'การใช้งาน'], ['a', 'สำหรับผู้ดูแลระบบ']].map((g) => ({ id: g[0], h: g[1], items: SETS.filter((x) => x[2] === g[0]).map((x) => ({ t: x[1], on: x[0] === setSec, at: 'data-set="' + x[0] + '"' })) })));
+  if (main) A.side($('set-l'), 'set', [['d', 'การใช้งาน'], ['a', 'สำหรับผู้ดูแลระบบ']].filter((g) => g[0] === 'd' || A.has('admin') || SETS.some((x) => x[0] === setSec && x[2] === 'a')).map((g) => ({ id: g[0], h: g[1], items: SETS.filter((x) => x[2] === g[0]).map((x) => ({ t: x[1], on: x[0] === setSec, at: 'data-set="' + x[0] + '"' })) })));
 }
-const setMenu = () => SETS.map((x) => ({ t: x[1], on: x[0] === setSec, go: () => openSettings(x[0]) }));
+const setMenu = () => SETS.filter((x) => x[2] === 'd' || A.has('admin')).map((x) => ({ t: x[1], on: x[0] === setSec, go: () => openSettings(x[0]) }));
 $('set-l').onclick = (e) => { const b = e.target.closest('[data-set]'); if (b) openSettings(b.dataset.set); };
 /** จากหน้าแรกหรือช่องค้นหา: เปิดตั้งค่าตรงหมวดนั้นแล้วสั่งให้ เห็นผลข้างปุ่ม */
 A.settingsDo = (id, click) => { const b = $(id); openSettings(b.closest('[data-sec]').dataset.sec); b.scrollIntoView({ block: 'center' }); if (click !== false) b.click(); else b.focus(); };
@@ -248,7 +241,7 @@ A.setView = (v, o) => setView(v, o); A.settings = (sec) => openSettings(sec);
 function openSettings(sec) {
   const was = settingsOpen; if (!was || (sec && sec !== setSec)) A.mark();
   settingsOpen = true; if (sec) setSec = sec;
-  layout(); $('set-r').scrollTop = 0; window.FX.enter(was ? $('set-r') : $('v-setup')); if (was) return;
+  layout(); if (S.screen === 'main' && setSec === 'local') window.MainUI.open(); $('set-r').scrollTop = 0; window.FX.enter(was ? $('set-r') : $('v-setup')); if (was) return;
   $('s-url').value = S.settings.gatewayUrl || ''; $('s-device').value = S.settings.deviceName || ''; $('s-clear').checked = !!S.settings.clearOnLogout; $('bk-msg').textContent = $('pk-msg').textContent = '';
   $('s-fx').checked = S.settings.fx !== false;
   if (S.screen === 'main') { showDocInfo(); showMainInfo(); drawPack(); }
@@ -257,6 +250,12 @@ $('s-fx').onchange = async () => { const v = $('s-fx').checked; window.FX.set(v)
 $('btn-settings').onclick = () => { if (settingsOpen) { settingsOpen = false; layout(); } else openSettings(); };
 
 // ---------- บัญชีของฉัน (กดชื่อผู้ใช้มุมขวาบน) ----------
+/** เครื่องนี้เพิ่งเป็นหรือเลิกเป็นเครื่องหลัก: หน้าที่เปิดค้างไว้อ่านข้อมูลใหม่ ปุ่มที่ใช้ไม่ได้แล้วหายไป */
+async function turnedMain() {
+  Tools.all().forEach((t) => { if (t.page && t.page.reset && !['proc', 'doc', 'wish', 'reg'].includes(t.id)) t.page.reset(); }); await loadRef().catch(() => {}); window.ProcUI.relock(); await window.ProcUI.refresh().catch(() => {}); await window.ProcUI.turned(); window.BrandUI.load().catch(() => {});
+  layout(); const g = pageOf(view); if (!settingsOpen && g.show && view !== 'proc') g.show(); if (settingsOpen) showMainInfo($('m-msg').textContent); window.HomeUI.redraw();
+}
+window.MainUI.init({ reload: async () => { S = await run('state'); render(S); if (settingsOpen) showMainInfo($('m-msg').textContent); }, flush });
 const ROLE = { admin: 'ผู้ดูแลระบบ', officer: 'เจ้าหน้าที่พัสดุ', head: 'หัวหน้าเจ้าหน้าที่พัสดุ', finance: 'เจ้าหน้าที่การเงิน', teacher: 'ครู', viewer: 'ดูข้อมูลอย่างเดียว' };
 /** ตัวอักษรในวงกลม: พยัญชนะตัวแรกของชื่อ ไม่นับคำนำหน้า */
 const initial = (n) => { const t = String(n || '').replace(/^(นางสาว|นาง|นาย|น\.ส\.|ว่าที่\s*ร\.?ต\.?|ครู|ดร\.)\s*/, ''), m = t.match(/[ก-ฮA-Za-z0-9]/); return m ? m[0].toUpperCase() : '?'; };
@@ -267,7 +266,7 @@ function drawUser() {
 }
 A.drawMe = () => {
   const u = S.user || {}, ed = local() && !S.readOnly; $('me-name').value = u.display_name || u.username || ''; $('me-name').disabled = !ed; $('me-save').hidden = !ed; $('me-save').disabled = true;
-  $('me-msg').textContent = ed ? '' : S.readOnly ? 'เครื่องนี้ดูข้อมูลได้อย่างเดียว' : 'แก้ชื่อได้เมื่อเครื่องนี้เป็นเครื่องหลัก';
+  $('me-msg').textContent = ed ? '' : S.readOnly ? 'เครื่องนี้ดูข้อมูลได้อย่างเดียว' : 'แก้ชื่อได้ที่เครื่องหลัก';
   $('me-f').innerHTML = [['ชื่อผู้ใช้', u.username], ['บทบาท', (u.roles || []).map((r) => ROLE[r] || r).join(' · ') + ' (ผู้ดูแลระบบเป็นผู้กำหนด)'], ['เครื่องที่ใช้', S.settings.deviceName]].filter((x) => x[1]).map((x) => '<div><dt>' + x[0] + '</dt><dd>' + escLocal(x[1]) + '</dd></div>').join('');
 };
 $('me-name').oninput = () => { $('me-save').disabled = !$('me-name').value.trim() || $('me-name').value.trim() === (S.user.display_name || ''); $('me-msg').textContent = ''; };
@@ -282,14 +281,14 @@ async function showMainInfo(msg) {
   try {
     const i = await run('mainInfo');
     const m = i.main, b = i.backups;
-    $('bk-status').textContent = b.count ? 'ล่าสุด ' + thTimeLocal(String(b.last.at).replace(' ', 'T')) + ' · มีสำเนา ' + b.count + ' ชุดในเครื่องนี้' : 'ยังไม่มีสำเนาสำรอง';
+    $('bk-status').textContent = b.count ? 'ล่าสุด ' + thTimeLocal(String(b.last.at).replace(' ', 'T')) + ' · มีสำเนา ' + b.count + ' ชุดในเครื่องนี้' : 'ยังไม่มีสำเนาสำรอง'; if (!local()) $('bk-status').textContent += ' · ข้อมูลหลักสำรองที่เครื่องหลัก' + (A.S.mainName ? ' (' + A.S.mainName + ')' : '');
     $('m-status').textContent = (m.migrated
       ? 'ย้ายข้อมูลลงเครื่องแล้วเมื่อ ' + thTimeLocal(m.migrated_at) + ' · ' + m.tables.length + ' ตาราง ' + m.total_rows + ' แถว · ' + (m.ok ? 'จำนวนแถวตรงกับเซิร์ฟเวอร์ทุกตาราง' : 'มีตารางที่จำนวนแถวไม่ตรง')
       : 'ยังไม่ได้ย้ายข้อมูลลงเครื่อง (จนกว่าจะย้าย งานยังบันทึกผ่านเว็บ และต้องมีอินเทอร์เน็ต)');
     let h = '';
     if (m.migrated) {
       const bad = m.tables.filter((t) => !t.ok);
-      h += '<details' + (bad.length ? ' open' : '') + '><summary>จำนวนแถวแต่ละตาราง (เซิร์ฟเวอร์ / ในเครื่อง)</summary><table class="mini"><tr><th>ตาราง</th><th>เซิร์ฟเวอร์</th><th>ในเครื่อง</th><th></th></tr>' +
+      h += '<details' + (bad.length ? ' open' : '') + '><summary>จำนวนข้อมูลที่รับจากเว็บครั้งล่าสุด</summary><table class="mini"><tr><th>ตาราง</th><th>บนเว็บ</th><th>ในเครื่อง</th><th></th></tr>' +
         m.tables.map((t) => '<tr><td>' + escLocal(t.name) + '</td><td>' + t.server + '</td><td>' + t.local + '</td><td>' + (t.ok ? '✓' : '✗ ไม่ตรง') + '</td></tr>').join('') + '</table></details>';
       const n = m.numbering;
       h += '<details><summary>เลขล่าสุดที่ออกไปแล้ว</summary><table class="mini"><tr><th>ชุดเลข</th><th>ปี</th><th>ออกแล้ว</th><th>เลขสูงสุด</th></tr>' +
@@ -359,7 +358,7 @@ $('s-save').onclick = () => btnBusy($('s-save'), 'กำลังทดสอบ
   await flush();
   const s = await run('saveSettings', { gatewayUrl: $('s-url').value.trim(), deviceName: $('s-device').value.trim() || S.settings.deviceName, clearOnLogout: $('s-clear').checked });
   if (s.screen !== 'main') settingsOpen = false;
-  render(s); $('s-info').textContent = 'บันทึกแล้ว';
+  render(s); $('s-info').textContent = 'บันทึกแล้ว'; setTimeout(focusLogin, 0);
 });
 $('btn-pass').onclick = () => { const f = $('f-pass'); f.hidden = !f.hidden; $('btn-pass').setAttribute('aria-expanded', String(!f.hidden)); if (!f.hidden) $('c-old').focus(); };
 $('f-pass').onsubmit = (e) => {
@@ -367,24 +366,51 @@ $('f-pass').onsubmit = (e) => {
   if ($('c-new').value !== $('c-new2').value) return showErr('รหัสผ่านใหม่ทั้งสองช่องไม่ตรงกัน');
   btnBusy(e.target.querySelector('button'), 'กำลังบันทึก…', async () => { await run('changePassword', $('c-old').value, $('c-new').value); e.target.reset(); e.target.hidden = true; A.toast('เปลี่ยนรหัสผ่านแล้ว'); });
 };
-$('f-login').onsubmit = (e) => { e.preventDefault(); showErr(''); btnBusy($('l-go'), 'กำลังเข้าสู่ระบบ…', async () => { const s = await run('login', $('l-user').value.trim(), $('l-pass').value); $('l-pass').value = ''; render(s); }); };
+$('f-login').onsubmit = (e) => { e.preventDefault(); showErr(''); btnBusy($('l-go'), 'กำลังเข้าสู่ระบบ…', async () => { const pw = S0.pw = $('l-pass').value; let s; try { s = await run('login', $('l-user').value.trim(), pw); } finally { S0.pw = ''; } $('l-pass').value = ''; showPw(false); if (s.screen === 'must_change') { $('m-old').value = pw; $('m-old-l').hidden = true; } render(s); if (s.screen === 'must_change') $('m-new').focus(); }); };
+const showPw = (on) => { $('l-show').checked = on; $('l-pass').type = on ? 'text' : 'password'; }; $('l-show').onchange = () => showPw($('l-show').checked);
 $('f-must').onsubmit = (e) => {
   e.preventDefault(); showErr('');
   if ($('m-new').value !== $('m-new2').value) return showErr('รหัสผ่านใหม่ทั้งสองช่องไม่ตรงกัน');
-  btnBusy($('mu-go'), 'กำลังบันทึก…', async () => { const s = await run('changePassword', $('m-old').value, $('m-new').value); ['m-old', 'm-new', 'm-new2'].forEach((i) => { $(i).value = ''; }); render(s); });
+  btnBusy($('mu-go'), 'กำลังบันทึก…', async () => { const s = await run('changePassword', $('m-old').value, $('m-new').value); ['m-old', 'm-new', 'm-new2'].forEach((i) => { $(i).value = ''; }); $('m-old-l').hidden = false; render(s); });
 };
 // ---------- ลืมรหัสผ่าน / รหัสกู้คืน: มีเมื่อบัญชีอยู่ในเครื่อง ----------
 const canRecover = () => local() && !!window.api.recoverPassword;
 function drawRecover() {
-  $('l-forgot').hidden = !canRecover(); $('l-ask').hidden = canRecover(); if (!canRecover()) $('f-rec').hidden = true;
+  $('l-code').hidden = !canRecover(); if (!canRecover()) $('f-rec').hidden = true;
   $('rec-row').hidden = !(local() && window.api.recoveryCodeNew);
   $('rec-need').hidden = !S.needRecoveryCode;
 }
-$('l-forgot').onclick = () => { const f = $('f-rec'); f.hidden = !f.hidden; $('l-forgot').setAttribute('aria-expanded', String(!f.hidden)); if (!f.hidden) { $('r-user').value = $('l-user').value; $(($('r-user').value ? 'r-code' : 'r-user')).focus(); } };
+/** หน้าเข้าสู่ระบบ: อัปเดตข้อมูลจากเว็บ และสร้างบัญชีโดยไม่ต้องมีอินเทอร์เน็ต */
+let devMsg = null;
+function drawDev() {
+  if (S.screen !== 'login') return; const m = S.machine || {}, at = m.updatedAt, el = $('l-upd'); $('l-dev').hidden = !(S.settings || {}).gatewayUrl && !m.hasAccounts;
+  el.textContent = devMsg ? devMsg.t : at ? 'ข้อมูลในเครื่องนี้อัปเดตล่าสุด' + window.MainUI.when(at) : local() ? 'บัญชีและข้อมูลอยู่ในเครื่องนี้แล้ว' : m.join === 'pending' ? 'ส่งบัญชีให้ผู้ดูแลระบบแล้ว รอผู้ดูแลอนุมัติเครื่องนี้บนเว็บ แล้วกดอัปเดตข้อมูลอีกครั้ง' : 'เครื่องนี้ยังไม่มีข้อมูล ครั้งแรกให้กรอกชื่อผู้ใช้และรหัสผ่านด้านบน แล้วกดอัปเดตข้อมูลขณะเชื่อมต่ออินเทอร์เน็ต'; el.className = 'hint' + (devMsg ? (devMsg.ok ? ' ok' : ' bad') : '');
+}
+$('l-update').onclick = () => {
+  const u = $('l-user').value.trim(), p = $('l-pass').value, m = S.machine || {}; showErr('');
+  if (!m.enrolled && !local() && !m.pendingAcc && (!u || !p)) { devMsg = { t: 'ครั้งแรกของเครื่องนี้ กรอกชื่อผู้ใช้และรหัสผ่านก่อน แล้วกดอัปเดตข้อมูลอีกครั้ง' }; drawDev(); return $(u ? 'l-pass' : 'l-user').focus(); }
+  devMsg = { t: 'กำลังรับบัญชีและข้อมูลล่าสุดจากเว็บ' }; drawDev();
+  btnBusy($('l-update'), 'กำลังอัปเดต…', async () => { try { const r = await run('updateData', u, p); devMsg = { ok: 1, t: 'อัปเดตแล้ว' + window.MainUI.when(new Date().toISOString()) + (r && r.users ? ' เข้าสู่ระบบได้ ' + r.users + ' บัญชีแม้ไม่มีอินเทอร์เน็ต' : '') }; } catch (e) { devMsg = { t: e.code === 'OFFLINE' ? 'ติดต่อเว็บไม่ได้ ตรวจอินเทอร์เน็ตแล้วกดอีกครั้ง' + (m.updatedAt || local() ? ' ระหว่างนี้เข้าสู่ระบบด้วยบัญชีที่มีอยู่ได้' : '') : e.message }; } S = await run('state'); render(S); });
+};
+const openNew = (on) => { $('f-new').hidden = !on; $('v-login').classList.toggle('rec', on); $('l-title').textContent = on ? 'สร้างบัญชีใหม่' : 'เข้าสู่ระบบ'; showErr(''); if (on) $('n-name').focus(); };
+$('l-new').onclick = () => openNew(true); $('n-back').onclick = () => { openNew(false); focusLogin(); };
+$('f-new').onsubmit = (e) => {
+  e.preventDefault(); showErr(''); if ($('n-pass').value !== $('n-pass2').value) return showErr('รหัสผ่านทั้งสองช่องไม่ตรงกัน');
+  btnBusy($('n-go'), 'กำลังสร้างบัญชี…', async () => {
+    const r = await run('accountNew', { display_name: $('n-name').value, username: $('n-user').value, password: $('n-pass').value }); e.target.reset(); openNew(false); $('l-user').value = r.username; $('l-pass').value = '';
+    devMsg = { ok: 1, t: 'สร้างบัญชี ' + r.username + ' แล้ว ' + (r.ready ? 'เข้าสู่ระบบได้ทันที' : 'เครื่องนี้ยังไม่มีข้อมูลสำหรับทำงาน เชื่อมต่ออินเทอร์เน็ตแล้วกดอัปเดตข้อมูลก่อนเข้าใช้ครั้งแรก') }; drawDev(); $('l-pass').focus();
+  });
+};
+const focusLogin = () => { if (S.screen === 'login' && !settingsOpen) $($('l-user').value ? 'l-pass' : 'l-user').focus(); };
+const openHelp = (on) => { $('l-help').hidden = !on; $('l-forgot').setAttribute('aria-expanded', String(on)); if (!on) openCode(false); };
+/** ใช้รหัสกู้คืน: แสดงเฉพาะแบบฟอร์มนี้ มีทางกลับไปหน้าเข้าสู่ระบบ */
+const openCode = (on) => { $('f-rec').hidden = !on; $('v-login').classList.toggle('rec', on); $('l-title').textContent = on ? 'ตั้งรหัสผ่านใหม่ด้วยรหัสกู้คืน' : 'เข้าสู่ระบบ'; showErr(''); if (on) { $('r-user').value = $('l-user').value; $($('r-user').value ? 'r-code' : 'r-user').focus(); } };
+$('l-forgot').onclick = () => { openHelp($('l-help').hidden); if (!$('l-help').hidden) $('l-help').scrollIntoView({ block: 'end' }); };
+$('l-code').onclick = () => openCode(true); $('r-back').onclick = () => { openHelp(false); focusLogin(); };
 $('f-rec').onsubmit = (e) => {
   e.preventDefault(); showErr('');
   if ($('r-new').value !== $('r-new2').value) return showErr('รหัสผ่านใหม่ทั้งสองช่องไม่ตรงกัน');
-  btnBusy($('r-go'), 'กำลังตั้งรหัสใหม่…', async () => { const s = await run('recoverPassword', $('r-user').value.trim(), $('r-code').value.trim(), $('r-new').value); e.target.reset(); e.target.hidden = true; render(s && s.screen ? s : await run('state')); });
+  btnBusy($('r-go'), 'กำลังตั้งรหัสใหม่…', async () => { const s = await run('recoverPassword', $('r-user').value.trim(), $('r-code').value.trim(), $('r-new').value); e.target.reset(); openHelp(false); render(s && s.screen ? s : await run('state')); });
 };
 $('btn-rec').onclick = () => btnBusy($('btn-rec'), 'กำลังออกรหัส…', async () => {
   const r = await run('recoveryCodeNew'), code = typeof r === 'string' ? r : r.code;

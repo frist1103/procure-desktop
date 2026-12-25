@@ -93,7 +93,7 @@ app.whenReady().then(async () => {
       ok(await js("document.getElementById('f-pass').hidden"), 'เปลี่ยนรหัสผ่านในเครื่องได้');
       // ลืมรหัสผ่าน
       await click('#btn-logout'); await until("!document.getElementById('v-login').classList.contains('hidden')", 'หน้าเข้าสู่ระบบ 2');
-      await js("document.getElementById('l-user').value='officer1'"); await click('#l-forgot');
+      await js("document.getElementById('l-user').value='officer1'"); await click('#l-forgot'); await click('#l-code');
       await type('#r-code', code.toLowerCase()); await type('#r-new', 'Recovered777'); await type('#r-new2', 'Recovered777'); await js("document.getElementById('f-rec').requestSubmit()");
       await until("document.querySelectorAll('#proc-list tr.p-card').length>=7", 'กู้รหัสแล้วเข้าได้'); ok(true, 'ลืมรหัสผ่าน: ใช้รหัสกู้คืนตั้งรหัสใหม่และเข้าระบบได้');
       const s = await S(); ok(s.mode === 'local' && s.online === null, 'ยังทำงานในเครื่อง');

@@ -448,6 +448,14 @@ class Docs {
     return p;
   }
 
+  /** ไฟล์ของงานที่ส่งขึ้น Drive เอง: Word และ PDF ทุกแบบ รวมเล่มส่งเฉพาะ PDF (ไม่มี PDF ส่ง Word) · บัญชีรายการจัดซื้อเป็นเอกสารภายใน ไม่ส่ง */
+  uploadFiles(procId, d) {
+    const out = [], root = path.resolve(this.root() || '.'), ok = (p) => (path.resolve(p) + path.sep).startsWith(root + path.sep);
+    Object.keys(d || {}).forEach((k) => { const x = d[k]; if (k.charAt(0) === '_' || k === shopping.KEY || !x || !x.path) return; out.push({ form_key: k, file: x.path }); if (x.pdf_url) { try { out.push({ form_key: k, file: fileURLToPath(x.pdf_url) }); } catch (e) { /* ลิงก์เสีย */ } } });
+    const dir = d && d._folder ? path.join(d._folder, 'รวมเล่ม') : ''; let l = []; try { l = dir ? fs.readdirSync(dir).filter((n) => /ชุดรวม\.(pdf|docx)$/i.test(n)) : []; } catch (e) { l = []; } const pdfs = l.filter((n) => /pdf$/i.test(n)); (pdfs.length ? pdfs : l).slice(-1).forEach((n) => out.push({ form_key: 'ALL', file: path.join(dir, n) }));
+    return out.filter((f) => ok(f.file));
+  }
+
   async _upload(procId, keys) {
     const local = this.localDocs(procId);
     if (!local) throw new GatewayError('FAILED', 'ยังไม่มีเอกสารที่ออกในเครื่องของงานนี้');

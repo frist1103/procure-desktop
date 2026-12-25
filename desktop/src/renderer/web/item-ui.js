@@ -58,7 +58,7 @@
       '<details class="it-ref"' + (nz(i.ref_price) || o.ref ? ' open' : '') + '><summary>ราคากลาง <span class="muted">' + (nz(i.ref_price) ? '' : 'ระบุภายหลังได้') + '</span></summary><div class="br-form">' +
       fld('im-rp', 'ราคากลางต่อหน่วย (บาท)', inp('im-rp', nz(i.ref_price) ? i.ref_price : '', { num: true })) + fld('im-rd', 'วันที่ของราคา', inp('im-rd', i.ref_price_date || '', { type: 'date' })) +
       fld('im-rs', 'ที่มาของราคากลาง', inp('im-rs', i.ref_price_source || '', { ph: 'เช่น สืบราคาจากผู้ขาย 3 ราย หรือเกณฑ์ราคากลางของกระทรวง' }), 'wide') + '</div>' +
-      (!isNew ? '<p class="muted small">' + (nz(i.avg_price) ? 'ราคาเฉลี่ยจากการจัดซื้อ ' + money(i.avg_price) + ' บาทต่อ' + esc(i.price_unit) + ' จาก ' + i.price_count + ' ครั้ง ใช้ประกอบการพิจารณาเท่านั้น' : 'ยังไม่มีราคาจากการจัดซื้อให้เทียบ') + '</p>' : '') + '</details>' +
+      (!isNew ? '<p class="muted small">' + (nz(i.avg_price) ? (/^ระบบเดิม/.test(i.last_price_from) ? 'ราคาเฉลี่ยจากระบบเดิม ' : 'ราคาเฉลี่ยจากการจัดซื้อ ') + money(i.avg_price) + ' บาทต่อ' + esc(i.price_unit) + ' จาก ' + i.price_count + ' ครั้ง ใช้ประกอบการพิจารณาเท่านั้น' : 'ยังไม่มีราคาจากการจัดซื้อให้เทียบ') + '</p>' : '') + '</details>' +
       '<div class="br-form">' + fld('im-note', 'หมายเหตุ', inp('im-note', i.note || ''), 'wide') + '</div>';
     var btns = J ? [{ label: J.of > 1 && J.no < J.of ? 'ข้ามรายการนี้' : 'ยังไม่เพิ่ม', value: null }, { label: 'เพิ่มเข้าทะเบียน', value: true, cls: 'primary' }] : [{ label: 'ยกเลิก', value: null }, { label: isNew ? 'เพิ่มพัสดุ' : 'บันทึก', value: true, cls: 'primary' }];
     var check = function () {
@@ -101,18 +101,18 @@
     var html = '<div class="p-head"><h2>ทะเบียนพัสดุ ' + rows.length.toLocaleString('en-US') + ' รายการ</h2><input class="search" id="im-q" type="search" placeholder="ค้นหาชื่อ รหัส หรือยี่ห้อ" aria-label="ค้นหาพัสดุ" value="' + esc(Q) + '">' +
       '<select id="im-c" aria-label="หมวดพัสดุ"><option value="">ทุกหมวด</option>' + cats().filter(function (c) { return used[c.cat_code]; }).map(function (c) { return '<option value="' + esc(c.cat_code) + '"' + (String(c.cat_code) === C ? ' selected' : '') + '>' + esc(c.cat_code + ' ' + c.cat_name) + '</option>'; }).join('') + '</select>' +
       '<label class="small"><input type="checkbox" id="im-nr"' + (NOREF ? ' checked' : '') + '> ยังไม่มีราคากลาง</label><label class="small"><input type="checkbox" id="im-off"' + (OFF ? ' checked' : '') + '> แสดงที่เลิกใช้</label>' +
-      (can() ? '<button type="button" class="btn primary" id="im-add">เพิ่มพัสดุ</button>' : '') + '</div>' +
+      (can() ? '<button type="button" class="btn" id="im-old">นำเข้าราคาเดิม</button><button type="button" class="btn primary" id="im-add">เพิ่มพัสดุ</button>' : '') + '</div>' +
       (D.unlisted.length ? '<details class="it-un"' + (UNL ? ' open' : '') + '><summary>มี ' + D.unlisted.length + ' รายการในงานจัดซื้อที่ยังไม่มีในทะเบียน</summary><ul class="it-like">' + D.unlisted.map(function (x, n) {
         return '<li><span class="n">' + esc(x.item_name) + '<small class="muted">' + esc([x.job, x.subject].filter(Boolean).join(' · ')) + '</small></span><button type="button" class="btn small ghost" data-im="job" data-c="' + esc(x.proc_id) + '">เปิดงาน</button>' + (can() ? '<button type="button" class="btn small" data-im="reg" data-c="' + n + '">เพิ่มเข้าทะเบียน</button>' : '') + '</li>';
       }).join('') + '</ul></details>' : '') +
       (rows.length ? '<table class="jobs it-t"><thead><tr><th class="c1">รหัส</th><th>ชื่อพัสดุ</th><th class="u">หน่วยนับ</th><th class="num" title="ราคาล่าสุดจากงานจัดซื้อที่ออกเลขแล้ว หรือจากฐานยี่ห้อและราคา">ราคาล่าสุด</th><th class="num" title="เฉลี่ยจากงานจัดซื้อที่ออกเลขแล้ว">ราคาเฉลี่ย</th><th class="num">ราคากลาง</th><th class="end"></th></tr></thead><tbody>' + rows.slice(0, MAX).map(function (r) {
         return '<tr' + (r.active === 'FALSE' ? ' class="br-off"' : '') + '><td>' + esc(r.item_code) + '</td><td><b>' + A.link('item', r.item_code, r.item_name) + '</b>' + (r.active === 'FALSE' ? ' (เลิกใช้)' : '') + sub([catName(r.cat_code), (r.brands || []).length ? 'ยี่ห้อ ' + r.brands.slice(0, 3).join(', ') + (r.brands.length > 3 ? ' และอีก ' + (r.brands.length - 3) : '') : ''].filter(Boolean).join(' · ')) + '</td><td>' + esc(r.unit) + '</td>' +
-          '<td class="num">' + price(r.last_price, r.price_unit, r) + sub(nz(r.last_price) ? thd(r.last_price_date) : '') + '</td><td class="num">' + price(r.avg_price, r.price_unit, r) + sub(r.price_count ? 'จาก ' + r.price_count + ' ครั้ง' : '') + '</td>' +
+          '<td class="num">' + price(r.last_price, r.price_unit, r) + sub(nz(r.last_price) ? thd(r.last_price_date) + (/^ระบบเดิม/.test(r.last_price_from) ? ' · ระบบเดิม' : '') : '') + '</td><td class="num">' + price(r.avg_price, r.price_unit, r) + sub(r.price_count ? 'จาก ' + r.price_count + ' ครั้ง' : '') + '</td>' +
           '<td class="num">' + (nz(r.ref_price) ? '<b>' + money(r.ref_price) + '</b>' + '<div class="muted small it-src" title="' + esc(r.ref_price_source) + '">' + esc(r.ref_price_source) + '</div>' + sub(thd(r.ref_price_date)) : '<span class="muted">-</span>') + '</td><td class="end">' +
           (!can() ? '' : r.active === 'FALSE' ? '<button type="button" class="btn small" data-im="on" data-c="' + esc(r.item_code) + '">เปิดใช้อีกครั้ง</button>' : '<button type="button" class="btn small" data-im="edit" data-c="' + esc(r.item_code) + '">แก้ไข</button> <button type="button" class="btn small ghost" data-im="off" data-c="' + esc(r.item_code) + '">เลิกใช้</button>') + '</td></tr>';
       }).join('') + '</tbody></table>' + (rows.length > MAX ? '<p class="muted small br-note">แสดง ' + MAX + ' รายการแรก ค้นหาหรือเลือกหมวดเพื่อดูรายการอื่น</p>' : '') : '<p class="muted">ไม่พบพัสดุที่ค้นหา</p>');
     var a = document.activeElement, id = a && a.id, p = id === 'im-q' ? a.selectionStart : -1, sc = root.scrollTop;
-    root.innerHTML = html; root.scrollTop = sc; if (p >= 0) { $('im-q').focus(); $('im-q').setSelectionRange(p, p); } else if (/^im-(c|nr|off)$/.test(id || '') && $(id)) $(id).focus();
+    root.innerHTML = (A.S.isLocal ? '' : A.viewNote()) + html; root.scrollTop = sc; if (p >= 0) { $('im-q').focus(); $('im-q').setSelectionRange(p, p); } else if (/^im-(c|nr|off)$/.test(id || '') && $(id)) $(id).focus();
   }
   function one(c) { return D.items.filter(function (r) { return String(r.item_code) === String(c); })[0]; }
   function say(r) { toast(r.result === 'new' ? 'เพิ่มพัสดุแล้ว รหัส ' + r.item_code : 'บันทึก ' + r.item_code + ' แล้ว'); }
@@ -125,6 +125,7 @@
     root.addEventListener('click', function (e) {
       var b = e.target.closest('button'); if (!b) return; var k = b.getAttribute('data-im'), c = b.getAttribute('data-c');
       if (b.id === 'im-add') form({}).then(function (r) { if (!r || !r.item_code) return; say(r); Q = r.item_code; C = ''; NOREF = false; return load().then(draw); }).catch(bad);
+      else if (b.id === 'im-old') window.OldPriceUI.open().then(function (ok) { if (ok) return load().then(draw); }).catch(bad);
       else if (k === 'edit') form({ item: one(c) }).then(function (r) { if (!r || !r.item_code) return; say(r); return load().then(draw); }).catch(bad);
       else if (k === 'off') U().modal({ title: 'เลิกใช้พัสดุนี้?', html: '<p><b>' + esc(c + ' ' + one(c).item_name) + '</b></p><p class="muted">พัสดุนี้จะไม่แสดงให้เลือกในงานใหม่ ข้อมูลงานเดิมและรหัสยังคงอยู่ และเปิดใช้อีกครั้งได้</p>', buttons: [{ label: 'ยกเลิก', value: false }, { label: 'เลิกใช้', value: true, cls: 'primary' }] }).then(function (ok) { if (ok) return active(c, false); });
       else if (k === 'on') active(c, true);

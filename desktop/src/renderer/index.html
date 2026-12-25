@@ -22,9 +22,8 @@
   <div class="right"><span id="envbar" class="envbar hidden" title="ข้อมูลในระบบนี้เป็นข้อมูลทดสอบ">ระบบทดสอบ</span><button id="btn-me" class="me-b hidden" title="บัญชีของฉัน"><span id="me-n"></span><i id="me-a" aria-hidden="true"></i></button><button id="btn-settings" class="sbtn hidden">ตั้งค่า</button></div>
 </header>
 <div id="upd" class="sbanner info hidden"><span id="upd-msg"></span> <button id="upd-btn" class="sbtn primary">ติดตั้งทันที</button><button id="upd-later" class="sbtn">ติดตั้งเมื่อปิดโปรแกรม</button></div>
-<div id="warn" class="sbanner warn hidden"></div>
 <div id="mig" class="sbanner info hidden"><span>ขั้นสุดท้ายของการตั้งเครื่องนี้: ย้ายข้อมูลทั้งหมดลงเครื่อง แล้วโปรแกรมจะทำงานได้แม้ไม่มีอินเทอร์เน็ต</span> <button id="mig-btn" class="sbtn">ย้ายข้อมูลลงเครื่องนี้</button></div>
-<div id="stale" class="sbanner warn hidden"><span id="stale-msg"></span> <button id="stale-btn" class="sbtn">ส่งสำเนาทันที</button></div>
+<div id="nt" class="sbanner hidden" role="status"></div>
 <div id="oberr" class="sbanner err hidden"><span id="oberr-msg"></span> <button id="oberr-btn" class="sbtn">ยกเลิกรายการที่ส่งไม่ได้ แล้วใช้ฉบับจากเซิร์ฟเวอร์</button></div>
 <div id="err" class="sbanner err hidden" role="alert"></div>
 
@@ -74,13 +73,14 @@
       </div>
     </section>
     <section data-sec="local" id="adm-db">
-      <h3>ข้อมูลในเครื่อง</h3>
+      <div id="mc" hidden></div>
+      <div id="mc-old"><h3>ข้อมูลในเครื่อง</h3>
       <p id="m-status" class="muted small"></p>
-      <div id="m-table" class="small"></div>
       <div class="row"><button id="m-migrate" class="sbtn hidden">ย้ายข้อมูลทุกตารางลงเครื่อง</button> <button id="m-force" class="sbtn hidden">ปลดเครื่องหลักเดิมที่เปิดไม่ได้</button></div>
       <div id="m-hand-box" hidden><h3>ส่งต่อเครื่องหลัก</h3><p class="muted small">ใช้เมื่อจะย้ายไปทำงานที่เครื่องอื่น: ส่งสำเนาทั้งหมดขึ้นเว็บ แล้วเครื่องนี้ดูข้อมูลได้อย่างเดียว จากนั้นเครื่องใหม่กด "ย้ายข้อมูลลงเครื่องนี้" (ต้องมีอินเทอร์เน็ต และใช้บัญชีผู้ดูแลระบบ) เอกสาร แฟ้มแนบ และสมุดบันทึกย้ายด้วย <button type="button" class="lnk" id="m-pack">สำเนาลงแฟลชไดรฟ์</button></p>
         <div class="row"><button id="m-hand" class="sbtn">ส่งต่อเครื่องหลัก</button></div></div>
-      <p id="m-msg" class="muted small" role="status"></p>
+      <p id="m-msg" class="muted small" role="status"></p></div>
+      <div id="m-table" class="small"></div>
     </section>
     <section data-sec="tpl" id="adm-doc">
       <h3>แม่แบบเอกสารและไฟล์บันทึก</h3>
@@ -90,22 +90,45 @@
   </div></div></section>
 
   <section id="v-login" class="auth hidden">
-    <h2>เข้าสู่ระบบ</h2>
+    <h2 id="l-title">เข้าสู่ระบบ</h2>
     <p id="l-notice" class="small st-warn" hidden></p>
     <form id="f-login">
-      <label>ชื่อผู้ใช้<input id="l-user" autocomplete="username" required></label>
-      <label>รหัสผ่าน<input id="l-pass" type="password" autocomplete="current-password" required></label>
+      <label>ชื่อผู้ใช้<input id="l-user" autocomplete="username" aria-describedby="l-user-h" required></label>
+      <p class="hint" id="l-user-h">ชื่อภาษาอังกฤษที่ผู้ดูแลระบบกำหนดให้ ไม่ใช่อีเมล</p>
+      <label>รหัสผ่าน<input id="l-pass" type="password" autocomplete="current-password" aria-describedby="l-pass-h" required></label>
+      <p class="hint" id="l-pass-h">เข้าครั้งแรกใช้รหัสชั่วคราวที่ผู้ดูแลระบบส่งให้ แล้วโปรแกรมจะให้ตั้งรหัสใหม่</p>
+      <label class="check"><input type="checkbox" id="l-show"> แสดงรหัสผ่าน</label>
       <button class="sbtn primary" id="l-go" type="submit">เข้าสู่ระบบ</button>
     </form>
-    <p class="muted small" id="l-ask">ลืมรหัสผ่านให้แจ้งผู้ดูแลระบบ</p>
-    <button type="button" class="btn ghost small" id="l-forgot" aria-expanded="false" hidden>ลืมรหัสผ่าน</button>
+    <div id="l-dev"><p class="hint" id="l-upd" role="status"></p><div class="row"><button type="button" class="sbtn" id="l-update">อัปเดตข้อมูล</button><button type="button" class="sbtn" id="l-new">สร้างบัญชีใหม่</button></div></div>
+    <button type="button" class="lnk" id="l-forgot" aria-expanded="false" aria-controls="l-help">ลืมชื่อผู้ใช้หรือรหัสผ่าน</button>
+    <div id="l-help" hidden>
+      <h3>ขอรหัสชั่วคราวใหม่</h3>
+      <ol>
+        <li>ผู้ดูแลระบบเปิดเว็บระบบจัดซื้อ เลือก <b>ตั้งค่า</b> แล้วเลือก <b>บัญชีโปรแกรม</b> หน้านั้นแสดงชื่อผู้ใช้ทุกบัญชี</li>
+        <li>กด <b>รีเซ็ตรหัส</b> ที่บัญชีนั้น แล้วคัดลอกรหัสชั่วคราว</li>
+        <li>เข้าสู่ระบบที่เครื่องนี้ด้วยรหัสชั่วคราว โดยเชื่อมต่ออินเทอร์เน็ตไว้ แล้วตั้งรหัสใหม่</li>
+      </ol>
+      <p class="hint">ผู้ดูแลระบบเข้าเว็บด้วยบัญชี Google ของโรงเรียน จึงรีเซ็ตรหัสของตนเองได้</p>
+      <button type="button" class="lnk" id="l-code" hidden>มีรหัสกู้คืนที่จดไว้ ตั้งรหัสใหม่ได้โดยไม่ใช้อินเทอร์เน็ต</button>
+    </div>
+    <form id="f-new" hidden>
+      <p class="hint">สำหรับผู้ที่ทำงานพัสดุ บัญชีใหม่มีสิทธิ์เจ้าหน้าที่พัสดุ สร้างได้แม้ไม่มีอินเทอร์เน็ต ผู้ดูแลระบบเห็นบัญชีนี้บนเว็บและปิดได้</p>
+      <label>ชื่อและนามสกุล<input id="n-name" autocomplete="off" maxlength="100" required></label>
+      <label>ชื่อผู้ใช้<input id="n-user" autocomplete="off" aria-describedby="n-user-h" required></label>
+      <p class="hint" id="n-user-h">ภาษาอังกฤษหรือตัวเลข 3 ถึง 32 ตัว เช่น somchai หรือเบอร์โทรศัพท์</p>
+      <label>รหัสผ่าน อย่างน้อย 8 ตัว<input id="n-pass" type="password" autocomplete="new-password" minlength="8" required></label>
+      <label>พิมพ์รหัสผ่านอีกครั้ง<input id="n-pass2" type="password" autocomplete="new-password" minlength="8" required></label>
+      <button class="sbtn primary" id="n-go" type="submit">สร้างบัญชี</button>
+      <button type="button" class="lnk" id="n-back">กลับไปหน้าเข้าสู่ระบบ</button>
+    </form>
     <form id="f-rec" hidden>
-      <p class="muted small">ใช้รหัสกู้คืนที่จดไว้ ตั้งรหัสผ่านใหม่ได้เองโดยไม่ต้องใช้อินเทอร์เน็ต</p>
       <label>ชื่อผู้ใช้<input id="r-user" autocomplete="username" required></label>
       <label>รหัสกู้คืน<input id="r-code" autocomplete="off" required></label>
       <label>รหัสผ่านใหม่ อย่างน้อย 8 ตัว<input id="r-new" type="password" autocomplete="new-password" minlength="8" required></label>
       <label>พิมพ์รหัสใหม่อีกครั้ง<input id="r-new2" type="password" autocomplete="new-password" minlength="8" required></label>
       <button class="sbtn primary" id="r-go" type="submit">ตั้งรหัสใหม่</button>
+      <button type="button" class="lnk" id="r-back">กลับไปหน้าเข้าสู่ระบบ</button>
     </form>
   </section>
 
@@ -113,7 +136,7 @@
     <h2>ตั้งรหัสผ่านใหม่</h2>
     <p class="muted small">เข้าครั้งแรกด้วยรหัสชั่วคราว ตั้งรหัสใหม่ก่อนใช้งาน อย่างน้อย 8 ตัว</p>
     <form id="f-must">
-      <label>รหัสชั่วคราว<input id="m-old" type="password" autocomplete="current-password" required></label>
+      <label id="m-old-l">รหัสชั่วคราว<input id="m-old" type="password" autocomplete="current-password" required></label>
       <label>รหัสผ่านใหม่<input id="m-new" type="password" autocomplete="new-password" minlength="8" required></label>
       <label>พิมพ์รหัสผ่านใหม่อีกครั้ง<input id="m-new2" type="password" autocomplete="new-password" minlength="8" required></label>
       <button class="sbtn primary" id="mu-go" type="submit">บันทึกรหัสใหม่</button>
@@ -142,7 +165,7 @@
     </div></section></main>
 </div>
 
-<footer id="stat" class="stat"><button type="button" id="stat-b" aria-expanded="false" aria-controls="stat-log" title="ดูบันทึกการทำงานของโปรแกรม"><i id="stat-i" aria-hidden="true"></i><span id="stat-t" role="status">พร้อมทำงาน</span></button><span id="sv" role="status"></span></footer>
+<footer id="stat" class="stat"><button type="button" id="stat-b" aria-expanded="false" aria-controls="stat-log" title="ดูบันทึกการทำงานของโปรแกรม"><i id="stat-i" aria-hidden="true"></i><span id="stat-t" role="status">พร้อมทำงาน</span></button><button type="button" id="mc-b" class="mc-b" hidden></button><span id="sv" role="status"></span></footer>
 <div id="stat-log" class="stat-log" role="dialog" aria-label="บันทึกการทำงานของโปรแกรม" hidden></div>
 <div id="toast" class="toast" hidden></div>
 <div id="notes" class="notes" aria-live="polite"></div>
@@ -155,6 +178,7 @@
 <script src="web/tools.js"></script>
 <script src="web/link-ui.js"></script>
 <script src="web/plan-ui.js"></script>
+<script src="web/inbox-ui.js"></script>
 <script src="web/brand-ui.js"></script>
 <script src="web/job-ui.js"></script>
 <script src="web/doc-ui.js"></script>
@@ -167,10 +191,12 @@
 <script src="web/cal-ui.js"></script>
 <script src="web/calc-ui.js"></script>
 <script src="web/help-ui.js"></script>
+<script src="web/oldprice-ui.js"></script>
 <script src="web/ledger-paper.js"></script>
 <script src="web/ledger-ui.js"></script>
 <script src="web/asset-ui.js"></script>
 <script src="web/home-ui.js"></script>
+<script src="web/main-ui.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

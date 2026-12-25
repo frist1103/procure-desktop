@@ -109,11 +109,20 @@ test('เครื่องเดิมเสีย: ผู้ดูแลปล
 test('คำตอบหายกลางทางหลังเว็บปลดแล้ว: เครื่องเดิมหยุดบันทึกไว้ก่อน แล้วยืนยันเองเมื่อมีอินเทอร์เน็ต', async () => {
   const { m, a } = await setup();
   try {
-    m.st.dropAfterRelease = true;
+    m.st.dropAfterRelease = 'offline';
     await assert.rejects(a.handoverRelease(), (e) => e.code === 'PENDING_RELEASE');
     assert.strictEqual(a.getState().readOnly.state, 'releasing');
     await assert.rejects(a.procCall('apiProcConfirm', [JOB('ออกเลขระหว่างรอ'), 2]), (e) => e.code === 'READ_ONLY');
-    await a.heartbeat();
+    m.st.offline = false; await a.heartbeat();
     assert.strictEqual(a.getState().readOnly.state, 'released'); assert.strictEqual(a.getState().screen, 'login');
   } finally { close(a); await m.close(); }
+});
+
+test('เว็บปลดให้แล้วแต่ตอบเป็นข้อผิดพลาด (เหตุที่ส่งต่อติดปัญหาเมื่อ 25 ธ.ค.): ถามผู้ถือสิทธิ์ก่อนบอกผล เครื่องเดิมไม่ออกเลขต่อ เครื่องใหม่รับได้', async () => {
+  const { m, url, a } = await setup(); let b;
+  try {
+    m.st.errAfterRelease = true; const r = await a.handoverRelease(); assert.ok(r.released, 'รู้ว่าส่งต่อสำเร็จแล้ว'); assert.strictEqual(a.isLocal(), false);
+    b = await machine(m, url); await b.login('admin1', 'Pass12345'); await b.migrateAll(); assert.strictEqual(b.isLocal(), true); assert.strictEqual((await newJob(b, 'เครื่องใหม่')).proc_no, '19');
+    const c = await machine(m, url); await c.login('admin1', 'Pass12345'); await c.forceRelease(); await c.migrateAll(); assert.strictEqual(c.isLocal(), true, 'ปลดเครื่องเสียแล้วเว็บตอบผิดพลาด: ย้ายต่อได้'); c.shutdown();
+  } finally { close(a, b); await m.close(); }
 });

@@ -50,7 +50,7 @@
   function reg(t) { return function () { A.setView('reg'); window.RegUI.go(t); }; }
   function focus(id) { var n = 0, t = setInterval(function () { var el = $(id); if (el && el.offsetParent) { el.focus(); if (el.select) el.select(); } if ((el && el.offsetParent) || ++n > 20) clearInterval(t); }, 50); }
   function then(p, id) { return function () { p(); setTimeout(function () { focus(id); }, 60); }; }
-  function items() { return !(A.caps && A.caps.addItem === false); }
+  function items() { return !(A.caps && A.caps.addItem === false) || !!A.S.view; }
   function year() { return String(((A.S.ref || {}).config || {}).fiscal_year_current || ''); }
   function newItem() { A.setView('reg'); window.RegUI.go('item'); var n = 0, t = setInterval(function () { if ($('im-add')) $('im-add').click(); if ($('im-add') || ++n > 60) clearInterval(t); }, 50); }
   function proc() { A.setView('proc'); U().home(); }

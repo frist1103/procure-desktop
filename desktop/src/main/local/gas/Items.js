@@ -12,6 +12,9 @@ var ITEM_COLS = ['item_code', 'cat_code', 'item_name', 'unit', 'note', 'active',
 
 /** เว็บ: แก้ทะเบียนได้เฉพาะตอนที่เว็บเป็นตัวหลัก (ในโปรแกรมไม่มีฟังก์ชันนี้ จึงผ่านเสมอ) */
 function itemMainOnly_() { if (typeof gwMainGuard_ === 'function') gwMainGuard_(); }
+/** ราคาจากระบบบัญชีรับ-จ่ายเดิม: แถวใน ItemBrand ที่ไม่มียี่ห้อ ใช้เฉพาะพัสดุที่ยังไม่มีราคาในระบบนี้ */
+var ITEM_OLD_SOURCE = 'ระบบบัญชีรับ-จ่ายเดิม';
+function itemOldRow_(b) { return String(b.source || '') === ITEM_OLD_SOURCE; }
 function itemOff_(r) { return String(r.active === undefined || r.active === null ? '' : r.active).toUpperCase() === 'FALSE'; }
 function itemByCode_(code) { code = String(code || ''); return readAll_('Item').filter(function (i) { return String(i.item_code) === code; })[0] || null; }
 
@@ -35,6 +38,7 @@ function itemPriceIndex_() {
   });
   readAll_('ItemBrand').forEach(function (b) {
     if (brandOff_(b) || !(Number(b.price) > 0)) return;
+    if (itemOldRow_(b)) { var m = String(b.note || '').match(/ราคาเฉลี่ย ([\d.]+) จากการรับเข้า (\d+) ครั้ง/); put(brandItemKey_(b), { old: true, buy: false, price: Number(b.price), unit: String(b.unit || '').trim(), brand: '', date: String(b.price_date || '').substring(0, 10), from: 'ระบบเดิม' + (b.shop ? ' ' + b.shop : ''), avg: m ? Number(m[1]) : '', count: m ? Number(m[2]) : 0, at: String(b.updated_at || '') }); return; }
     put(brandItemKey_(b), { buy: false, price: Number(b.price), unit: String(b.unit || '').trim(), brand: String(b.brand || '').trim(), date: String(b.price_date || '').substring(0, 10), from: 'ราคายี่ห้อ ' + b.brand, at: String(b.updated_at || '') });
   });
   return idx;
@@ -46,13 +50,14 @@ function itemPriceIndex_() {
 function itemPriceOf_(idx, code, name, unit) {
   var all = (code ? idx['C:' + code] || [] : []).concat(idx['N:' + procItemKey_(name)] || []);
   if (!all.length) return null;
+  var now = all.filter(function (r) { return !r.old; }); if (now.length) all = now;
   var newest = function (a) { return a.reduce(function (m, r) { return !m || r.date > m.date || (r.date === m.date && (r.buy || !m.buy)) ? r : m; }, null); };
   var u = procItemKey_(unit), same = all.filter(function (r) { return u && procItemKey_(r.unit) === u; });
   if (!same.length) { u = procItemKey_(newest(all).unit); same = all.filter(function (r) { return procItemKey_(r.unit) === u; }); }
   var last = newest(same), buys = same.filter(function (r) { return r.buy; }), brands = [];
   all.forEach(function (r) { if (r.brand && brands.indexOf(r.brand) < 0) brands.push(r.brand); });
   return { last_price: last.price, last_price_date: last.date, last_price_from: last.from, price_unit: last.unit || String(unit || ''),
-    avg_price: buys.length ? round2(buys.reduce(function (s, r) { return s + r.price; }, 0) / buys.length) : '', price_count: buys.length, brands: brands,
+    avg_price: last.old ? last.avg : buys.length ? round2(buys.reduce(function (s, r) { return s + r.price; }, 0) / buys.length) : '', price_count: last.old ? last.count : buys.length, brands: brands,
     at: all.reduce(function (m, r) { return r.at > m ? r.at : m; }, '') };
 }
 /** ทะเบียนพัสดุทั้งหมดพร้อมราคา (ใช้ทั้งหน้าทะเบียน ชีตข้อมูลกลาง และ API) เรียงตามรหัส */

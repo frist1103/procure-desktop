@@ -9,6 +9,7 @@
 const fs = require('fs');
 const path = require('path');
 const { Gateway, GatewayError } = require('../gateway');
+const accounts = require('./accounts');
 
 /** เครื่องเป็นเจ้าของ → ส่งขึ้นเว็บแทนทั้งตาราง */
 const PUSH_REPLACE = ['Procurement', 'ProcItem', 'ProcSpec', 'ProcCommittee', 'ProcQuote', 'ProcLog', 'NumberLog', 'Counter', 'Vendor', 'Department', 'ItemBrand', 'Project', 'ProjectBudget'];
@@ -25,7 +26,7 @@ const STOCK_TABLES = ['StockSetting', 'StockDoc', 'StockTxn', 'StockItem', 'Asse
 const NEED_CAP = { Item: ITEM_CAP }; STOCK_TABLES.forEach((t) => { NEED_CAP[t] = STOCK_CAP; });
 /** บัญชีโปรแกรม: เว็บเป็นที่จัดการบัญชี ส่วนรหัสผ่านที่เปลี่ยนในเครื่องส่งขึ้นไปเฉพาะคอลัมน์รหัส */
 const NAME_CAP = 'user_name'; // เว็บรับชื่อที่แสดงซึ่งแก้ในเครื่องได้ (ไฟล์สำหรับเว็บอยู่ใน web-0.17)
-const PUSH_COLS = { AppUsers: { key: 'username', cols: ['pw_hash', 'pw_salt', 'pw_iter', 'must_change', 'last_login', 'updated_at'] } };
+const PUSH_COLS = { AppUsers: { key: 'username', cols: ['pw_hash', 'pw_salt', 'pw_iter', 'must_change', 'last_login', 'updated_at', 'pw_at'] } };
 /** เว็บเป็นเจ้าของ → รับมาแทนทั้งตาราง */
 const PULL_REPLACE = ['Config', 'Users', 'Roles', 'Signers', 'Personnel', 'Category', 'FormTemplate', 'NumberSeries', 'DocOutput'];
 const PULL_MERGE = ['AppUsers', 'OwnerWish', 'ProjectInbox', 'Item'];
@@ -70,7 +71,7 @@ class RemoteLink {
   async loginBackground(username, password, device) {
     const g = this._gw(); if (!g) return false;
     try {
-      const r = await g.login(username, password, device);
+      const r = await g.login(username, password, device, this.o.ident ? await this.o.ident() : null); if (this.o.onLogin) this.o.onLogin(r.data);
       this.adopt(username, r.data.token);
       this._set({ offline: false });
       setImmediate(() => this.tick());
@@ -124,11 +125,12 @@ class RemoteLink {
       if (PUSH_REPLACE.indexOf(n) >= 0 || STOCK_TABLES.indexOf(n) >= 0) tables[n] = { mode: 'replace', cols: t.cols, rows };
       else if (PUSH_UPSERT[n]) tables[n] = { mode: 'upsert', key: PUSH_UPSERT[n], cols: t.cols, rows };
       else if (PUSH_COLS[n]) {
-        const keep = [PUSH_COLS[n].key].concat(PUSH_COLS[n].cols, this.st.caps.indexOf(NAME_CAP) >= 0 && Object.keys(main.meta('name_wait', {}) || {}).length ? ['display_name'] : []).filter((c) => t.cols.indexOf(c) >= 0);
+        const keep = [PUSH_COLS[n].key].concat(PUSH_COLS[n].cols.filter((c) => c !== 'pw_at' || this.st.caps.indexOf('accounts') >= 0), this.st.caps.indexOf(NAME_CAP) >= 0 && Object.keys(main.meta('name_wait', {}) || {}).length ? ['display_name'] : []).filter((c) => t.cols.indexOf(c) >= 0);
         tables[n] = { mode: 'cols', key: PUSH_COLS[n].key, cols: keep, rows: main.rows(n).map((r) => keep.map((c) => r[c])) };
       } // ตารางอื่นไม่ส่ง (เว็บเป็นเจ้าของ)
     });
-    return { tables, sent, device: main.meta('device_id', '') };
+    let revs = null; if (tables.Procurement) { revs = {}; main.rows('Procurement').forEach((r) => { revs[r.proc_id] = Number(r.rev) || 0; }); } // งานที่ยังไม่ถึงเว็บเมื่อเครื่องนี้ถูกปลด หาจากตรงนี้
+    return { tables, sent, revs, device: main.meta('device_id', '') };
   }
 
   async push() {
@@ -139,6 +141,7 @@ class RemoteLink {
     if (!Object.keys(p.tables).length) { main.clearPush(p.sent); main.save(); return { sent: 0 }; }
     const send = () => this.call('push_rows', { device: p.device, tables: p.tables });
     const r = await (this.o.act ? this.o.act.run('push', 'ส่งสำเนาข้อมูลขึ้นเว็บ', send) : send());
+    if (p.revs) main.setMeta('pushed_rev', p.revs);
     main.clearPush(p.sent); main.save();
     this._set({ lastPush: new Date(this.now()).toISOString(), error: '', failingSince: 0 });
     return Object.assign({ sent: Object.keys(p.tables).length }, r.data || {});
@@ -149,7 +152,7 @@ class RemoteLink {
     const get = () => this.call('export_all', { tables: PULL_REPLACE.concat(PULL_MERGE), device: main.meta('device_id', '') });
     const r = await (this.o.act ? this.o.act.run('pull', 'รับข้อมูลที่แก้ไขบนเว็บ', get) : get());
     const T = (r.data && r.data.tables) || {};
-    this.st.caps = (r.data && Array.isArray(r.data.caps) && r.data.caps) || [];
+    this.st.caps = (r.data && Array.isArray(r.data.caps) && r.data.caps) || []; if (this.o.onCaps) this.o.onCaps(this.st.caps);
     const write = {};
     PULL_REPLACE.forEach((n) => { if (T[n]) write[n] = { cols: T[n].cols, rows: toObjs(T[n]) }; });
     const merged = this.merge(main, T);
@@ -168,20 +171,12 @@ class RemoteLink {
     const out = {};
     const dirty = main.pushDirty();
     const tableOf = (n) => main.tables().find((x) => x.name === n);
-    // บัญชี: บทบาทและเปิดปิดมาจากเว็บเสมอ · ชื่อมาจากเว็บ เว้นแต่เจ้าของบัญชีเพิ่งแก้ในเครื่องและเว็บยังเป็นชื่อเดิมอยู่ · รหัสผ่านใช้ของใหม่กว่า (ผู้ดูแลรีเซ็ตบนเว็บ)
+    // บัญชี: บทบาทและเปิดปิดมาจากเว็บเสมอ · ชื่อมาจากเว็บ เว้นแต่เจ้าของบัญชีเพิ่งแก้ในเครื่องและเว็บยังเป็นชื่อเดิมอยู่ · รหัสผ่านใช้ของที่ตั้งทีหลัง (accounts.js)
     if (T.AppUsers) {
       const t = tableOf('AppUsers'), cols = t ? t.cols.slice() : T.AppUsers.cols.slice();
       T.AppUsers.cols.forEach((c) => { if (cols.indexOf(c) < 0) cols.push(c); });
-      const cur = main.rows('AppUsers'), by = {};
-      cur.forEach((u) => { by[u.username] = u; });
       const wait = main.meta('name_wait', {}) || {}, before = Object.keys(wait).length;
-      toObjs(T.AppUsers).forEach((w) => {
-        const l = by[w.username];
-        if (!l) { if (w.pw_hash) cur.push(w); return; }
-        if (wait[w.username]) { if (String(w.display_name || '') === wait[w.username].was && w.display_name !== l.display_name) w.display_name = l.display_name; else delete wait[w.username]; }
-        ['display_name', 'person_id', 'roles', 'active', 'note'].forEach((c) => { if (w[c] !== undefined) l[c] = w[c]; });
-        if (w.pw_hash && w.pw_hash !== l.pw_hash && String(w.updated_at || '') > String(l.updated_at || '')) ['pw_hash', 'pw_salt', 'pw_iter', 'must_change', 'updated_at'].forEach((c) => { l[c] = w[c]; });
-      });
+      const cur = accounts.merge(main.rows('AppUsers'), toObjs(T.AppUsers), { wait });
       if (Object.keys(wait).length !== before) main.setMeta('name_wait', wait);
       if (Object.keys(wait).length && this.st.caps.indexOf(NAME_CAP) >= 0) main.markPush(['AppUsers']); // เว็บเพิ่งรับชื่อได้: ส่งขึ้นไปรอบนี้
       out.AppUsers = { cols, rows: cur };
@@ -256,6 +251,7 @@ class RemoteLink {
         if (this.st.caps.length > could) await this.push(); // เว็บเพิ่งรับทะเบียนพัสดุได้
       }
       await this.planning();
+      if (this.o.onTick) await this.o.onTick();
       return true;
     } catch (e) {
       const failing = this.st.failingSince || this.now();
