@@ -17,9 +17,8 @@
     bind();
   }
   function left() {
-    $('db-l').innerHTML = LIST.groups.map(function (g) {
-      return g.tables.length ? '<h4>' + esc(g.name) + '</h4>' + g.tables.map(function (t) { return '<button type="button" data-t="' + t.name + '"' + (t.name === NAME && VIEW === 'data' ? ' aria-current="true"' : '') + '><span>' + esc(t.label) + '</span><small>' + n0(t.rows) + '</small></button>'; }).join('') : '';
-    }).join('') + '<h4>การแก้ไข</h4><button type="button" data-his' + (VIEW === 'his' ? ' aria-current="true"' : '') + '><span>ประวัติการแก้ไข</span></button>';
+    A.side($('db-l'), 'db', LIST.groups.map(function (g, i) { return { id: 'g' + i, h: g.name, items: g.tables.map(function (t) { return { t: t.label, n: n0(t.rows), on: t.name === NAME && VIEW === 'data', at: 'data-t="' + t.name + '"' }; }) }; })
+      .concat({ id: 'his', h: 'การแก้ไข', items: [{ t: 'ประวัติการแก้ไข', on: VIEW === 'his', at: 'data-his' }] })); A.crumb();
   }
   function head() {
     var h;
@@ -99,8 +98,8 @@
       var b = e.target.closest('button'), c = e.target.closest('td[data-y]');
       if (c && !b) { $('db-g').focus({ preventScroll: true }); return pick(+c.getAttribute('data-y'), +c.getAttribute('data-x')); }
       if (!b || b.disabled) return;
-      if (b.hasAttribute('data-t')) open(b.getAttribute('data-t'));
-      else if (b.hasAttribute('data-his')) history().catch(bad);
+      if (b.hasAttribute('data-t')) { A.mark(); open(b.getAttribute('data-t')); }
+      else if (b.hasAttribute('data-his')) { A.mark(); history().catch(bad); }
       else if (b.hasAttribute('data-sort')) { var k = b.getAttribute('data-sort'); if (SORT === k) { if (DIR > 0) DIR = -1; else { SORT = ''; DIR = 1; } } else { SORT = k; DIR = 1; } OFF = 0; load().catch(bad); }
       else if (b.hasAttribute('data-pg')) { OFF += Number(b.getAttribute('data-pg')) * D.limit; load().then(function () { $('db-g').scrollTop = 0; }).catch(bad); }
       else if (b.hasAttribute('data-undo')) { b.disabled = true; api('undo', { id: b.getAttribute('data-undo') }).then(function () { toast('ย้อนกลับเป็นค่าเดิมแล้ว'); if (A.refresh) A.refresh(); return tables().then(history); }).catch(function (x) { b.disabled = false; bad(x); }); }
@@ -123,5 +122,13 @@
     frame();
     tables().then(function () { if (VIEW === 'his') return history(); if (!NAME) NAME = 'Procurement'; return load(true); }).catch(bad);
   }
-  window.DbUI = { show: show, reset: function () { LIST = D = HIS = null; NAME = ''; EDIT = false; VIEW = 'data'; $('page-db').innerHTML = ''; } };
+  function goPlace(p) { if (p === 'his') return history().catch(bad); var a = p.split('|'); if (!a[0] || a[0] === NAME && VIEW === 'data') return; VIEW = 'data'; NAME = a[0]; Q = ''; SORT = ''; DIR = 1; OFF = 0; EDIT = false; return load().catch(bad); }
+  // คลิกขวาในตาราง: ช่อง แถว และตารางที่แสดงอยู่ (แถวใช้ข้อความเต็ม ไม่ใช่ที่ย่อไว้บนจอ)
+  A.ctx(function (t) {
+    var c = t.closest('#db-g td[data-y]'); if (!c || !D) return null; var y = +c.getAttribute('data-y'), x = +c.getAttribute('data-x'); pick(y, x);
+    var row = function (r) { return D.cols.map(function (k, i) { return show1(k, r[i]).replace(/[\t\r\n]+/g, ' '); }).join('\t'); }, hd = D.cols.map(function (k) { return k.th; }).join('\t'), v = show1(D.cols[x], D.rows[y][x]);
+    return [{ t: 'คัดลอกข้อความในช่อง', ic: 'copy', key: 'Ctrl+C', dis: v === '', go: function () { A.copy(v, 'คัดลอกข้อความในช่องแล้ว'); } }, { t: 'คัดลอกทั้งแถว', ic: 'row', go: function () { A.copy(hd + '\n' + row(D.rows[y]), 'คัดลอกแถวนี้พร้อมหัวตารางแล้ว วางใน Excel ได้'); } }, { t: 'คัดลอก ' + D.rows.length + ' แถวที่แสดง', ic: 'xls', go: function () { A.copy([hd].concat(D.rows.map(row)).join('\n'), 'คัดลอกแล้ว วางใน Excel ได้'); } }, '-',
+      EDIT && D.cols[x].edit && { t: 'แก้ไขช่องนี้', ic: 'edit', key: 'Enter', go: function () { edit(y, x); } }, v !== '' && { t: 'ค้นหาข้อความนี้ในตาราง', ic: 'find', go: function () { Q = v.slice(0, 60); OFF = 0; load().then(head).catch(bad); } }, { t: 'ส่งออก Excel', ic: 'out', go: function () { out(false); } }];
+  });
+  window.DbUI = { show: show, place: function () { return VIEW === 'his' ? 'his' : NAME; }, goPlace: goPlace, crumbs: function () { return VIEW === 'his' ? [{ t: 'ประวัติการแก้ไข' }] : D && NAME ? [{ t: D.label }] : []; }, reset: function () { LIST = D = HIS = null; NAME = ''; EDIT = false; VIEW = 'data'; $('page-db').innerHTML = ''; } };
 })();

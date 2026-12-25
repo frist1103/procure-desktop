@@ -10,7 +10,7 @@ app.whenReady().then(async () => {
   const T = (s) => js(`(document.querySelector(${JSON.stringify(s)})||{}).innerText||''`);
   const key = (k, o) => js(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown',Object.assign({key:'${k}',bubbles:true,cancelable:true},${JSON.stringify(o || {})})))`);
   const names = () => js("[...document.querySelectorAll('#dx-m [data-i] b, #dx-m .gn')].map(e=>e.textContent)");
-  const crumb = () => js("[...document.querySelectorAll('#dx-crumbs button')].map(b=>b.textContent).join(' > ')");
+  const crumb = () => js("[...document.querySelectorAll('#addr-n .sg1')].slice(1).map(b=>b.title).join(' > ').replace(/^เอกสาร/,'เอกสารทั้งหมด')");
   const at = (n) => js(`(()=>{const e=[...document.querySelectorAll('#dx-m [data-i]')].find(x=>x.textContent.includes(${JSON.stringify(n)}));return e?e.id:''})()`);
   const mouse = (id, type, o) => js(`document.getElementById('${id}').dispatchEvent(new MouseEvent('${type}',Object.assign({bubbles:true,cancelable:true,button:0,clientX:600,clientY:300},${JSON.stringify(o || {})})))`);
   const dbl = async (n) => { const id = await at(n); if (!id) throw new Error('ไม่เห็น ' + n); await mouse(id, 'mousedown'); await mouse(id, 'dblclick'); await wait(250); };
@@ -38,13 +38,13 @@ app.whenReady().then(async () => {
     await key('Backspace'); await wait(250); ok(!/1 กำหนด TOR$/.test(await crumb()) && await js("document.querySelector('#dx-m [aria-selected=true]').textContent.includes('1 กำหนด TOR')"), 'Backspace = ขึ้นหนึ่งระดับ และเลือกโฟลเดอร์ที่ออกมา');
     await key('ArrowLeft', { altKey: true }); await wait(250); ok(/1 กำหนด TOR$/.test(await crumb()), 'Alt+ซ้าย = ย้อนกลับ'); await key('ArrowRight', { altKey: true }); await wait(250); ok(!/1 กำหนด TOR$/.test(await crumb()), 'Alt+ขวา = ไปข้างหน้า');
     // แถบที่อยู่
-    await js("document.getElementById('dx-addr').click()"); ok(await js("!document.getElementById('dx-path').hidden&&document.activeElement.id==='dx-path'") && (await js("document.getElementById('dx-path').value")) === dir, 'คลิกแถบที่อยู่ = พิมพ์ได้ เห็นที่อยู่เต็ม'); await shot('docs-address');
-    const goText = async (t) => { await js("document.getElementById('dx-addr').click()"); await js(`document.getElementById('dx-path').value=${JSON.stringify(t)}`); await key('Enter'); await wait(300); };
+    await js("App.editAddr()"); ok(await js("!document.getElementById('addr-i').hidden&&document.activeElement.id==='addr-i'") && (await js("document.getElementById('addr-i').value")) === dir, 'คลิกแถบที่อยู่ = พิมพ์ได้ เห็นที่อยู่เต็ม'); await shot('docs-address');
+    const goText = async (t) => { await js("App.editAddr()"); await js(`document.getElementById('addr-i').value=${JSON.stringify(t)}`); await key('Enter'); await wait(300); };
     await key('Escape'); await goText('"' + path.join(K.docRoot, 'ปีงบประมาณ 2570') + '"'); ok(await crumb() === 'เอกสารทั้งหมด > ปีงบประมาณ 2570', 'วางที่อยู่เต็มที่มีเครื่องหมายคำพูดได้');
     await goText('18/2570'); ok(/018-2570|วัสดุทำความสะอาด/.test(await crumb()), 'พิมพ์เลขที่งาน ไปที่โฟลเดอร์งานเลย: ' + await crumb());
     await goText(path.join(dir, 'ใบเสนอราคา.jpg')); ok(await js("document.querySelector('#dx-m [aria-selected=true]').textContent.includes('ใบเสนอราคา')"), 'วางที่อยู่ของไฟล์ = เปิดโฟลเดอร์แล้วเลือกไฟล์นั้น');
     K.opened.length = 0; const out = fs.mkdtempSync(path.join(os.tmpdir(), 'นอก-')); await goText(out); ok(K.opened[0] === out && /นอกโฟลเดอร์เอกสาร/.test(await T('#toast')), 'ที่อยู่นอกโฟลเดอร์เอกสาร เปิดใน File Explorer');
-    await goText('ไม่มีที่นี่'); ok(/ไม่พบที่อยู่นี้/.test(await T('#toast')) && await js("!document.getElementById('dx-path').hidden"), 'พิมพ์ผิดบอกให้รู้ ข้อความที่พิมพ์ยังอยู่'); await key('Escape');
+    await goText('ไม่มีที่นี่'); ok(/ไม่พบที่อยู่นี้/.test(await T('#toast')) && await js("!document.getElementById('addr-i').hidden"), 'พิมพ์ผิดบอกให้รู้ ข้อความที่พิมพ์ยังอยู่'); await key('Escape');
     const esc = await js("window.api.docFs('list',{rel:'../../'}).then(r=>r.error&&r.error.code)"); ok(esc === 'OUTSIDE', 'ออกนอกโฟลเดอร์เอกสารไม่ได้');
     // ค้นหา
     await js("document.querySelector('#dx-l [data-go=\"\"]').click()"); await wait(250); ok(await crumb() === 'เอกสารทั้งหมด', 'แผงซ้ายพาไปบนสุด'); await type('#dx-q', 'ใบเสนอราคา'); await wait(500); ok((await names()).join() === 'ใบเสนอราคา.jpg' && /ปีงบประมาณ 2570 ›/.test(await T('#dx-m')), 'ค้นชื่อไฟล์ เห็นที่อยู่ของไฟล์');
@@ -53,9 +53,9 @@ app.whenReady().then(async () => {
     await type('#dx-q', ''); await wait(300); await js("document.getElementById('dx-form').value='F03';document.getElementById('dx-form').dispatchEvent(new Event('change'))"); await wait(400); ok((await names()).length === 1 && /F03/.test((await names())[0]), 'แสดงเฉพาะเอกสารชนิดที่เลือก'); await js("document.getElementById('dx-form').value='';document.getElementById('dx-form').dispatchEvent(new Event('change'))"); await wait(200);
     // มุมมองไอคอน เมนูคลิกขวา ปักหมุด
     await js("document.querySelector('#dx-l [data-go=\"ปีงบประมาณ 2570\"]').click()"); await wait(300); await dbl(first); await click('.xv [data-v=icon]'); await wait(200); await shot('docs-icons'); ok(await js("document.querySelectorAll('.gi').length>=4"), 'มุมมองไอคอน');
-    await mouse(await at('ใบเสนอราคา'), 'mousedown', { button: 2 }); await mouse(await at('ใบเสนอราคา'), 'contextmenu', { button: 2 }); ok(/เปิด\s+คัดลอกไฟล์\s+คัดลอกที่อยู่\s+เปิดใน File Explorer\s+ไปที่งานจัดซื้อ/.test(await T('#dx-menu')), 'คลิกขวามีคำสั่งครบ'); await shot('docs-menu');
-    await js("document.querySelector('[data-mc=path]').click()"); await wait(150); ok((await require('electron').clipboard.readText()) === path.join(dir, 'ใบเสนอราคา.jpg'), 'คัดลอกที่อยู่');
-    await mouse('dx-m', 'mousedown'); await mouse('dx-m', 'contextmenu', { button: 2 }); await js("document.querySelector('[data-mc=pin]').click()"); await wait(200); ok(/ปักหมุดไว้/.test(await T('#dx-l')) && JSON.parse(fs.readFileSync(path.join(K.dir, 'settings.json'), 'utf8')).docPrefs.pins.length === 1, 'ปักหมุดแล้วจำไว้ในเครื่อง'); await click('.xv [data-v=list]');
+    await mouse(await at('ใบเสนอราคา'), 'mousedown', { button: 2 }); await mouse(await at('ใบเสนอราคา'), 'contextmenu', { button: 2 }); ok(/เปิด[\s\S]*คัดลอกไฟล์[\s\S]*File Explorer/.test(await T('.cm')), 'คลิกขวามีคำสั่งครบ'); await shot('docs-menu');
+    await js("[...document.querySelectorAll('.cm button')].filter(b=>b.innerText.trim().startsWith('คัดลอกที่อยู่'))[0].click()"); await wait(150); ok((await require('electron').clipboard.readText()) === path.join(dir, 'ใบเสนอราคา.jpg'), 'คัดลอกที่อยู่');
+    await mouse('dx-m', 'mousedown'); await mouse('dx-m', 'contextmenu', { button: 2 }); await js("[...document.querySelectorAll('.cm button')].filter(b=>b.innerText.trim().startsWith('ปักหมุด'))[0].click()"); await wait(200); ok(/ปักหมุดไว้/.test(await T('#dx-l')) && JSON.parse(fs.readFileSync(path.join(K.dir, 'settings.json'), 'utf8')).docPrefs.pins.length === 1, 'ปักหมุดแล้วจำไว้ในเครื่อง'); await click('.xv [data-v=list]');
     // ไฟล์เปลี่ยนจาก Windows แล้วกลับมาที่โปรแกรม
     W('สแกนลงนาม.pdf', new Date()); await key('F5'); await wait(300); ok((await names()).includes('สแกนลงนาม.pdf'), 'F5 อ่านใหม่ เห็นไฟล์ที่เพิ่งวาง');
     await click('#main-nav [data-view=proc]'); await wait(150); await click('#main-nav [data-view=doc]'); await wait(300); ok(/โต๊ะทำงาน/.test(await crumb()), 'กลับมาหน้าเอกสารอยู่ที่เดิม');

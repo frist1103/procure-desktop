@@ -20,6 +20,12 @@ const ROLES = ['admin', 'officer', 'head', 'finance', 'viewer'];
 const STAFF = ['admin', 'officer', 'head', 'finance'];
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
+/** คำสั่ง stock: ชื่อ → [ฟังก์ชัน, เขียนข้อมูลหรือไม่] */
+const STOCK_OPS = { all: ['apiStockAll'], card: ['apiStockCard'], cards: ['apiStockCards'], docs: ['apiStockDocs'], doc: ['apiStockDoc'], job: ['apiStockJob'], opening_get: ['apiStockOpeningGet'], file: ['apiStockFile'], assets: ['apiAssetAll'], asset: ['apiAssetGet'], people: ['apiStockPeople'], person: ['apiStockPersonCard'], history_check: ['apiStockHistory'],
+  start: ['apiStockStart', 1], opening: ['apiStockOpening', 1], post_job: ['apiStockPostJob', 1], receive: ['apiStockReceive', 1], issue: ['apiStockIssue', 1], adjust: ['apiStockAdjust', 1], void: ['apiStockVoid', 1], item: ['apiStockItemSave', 1],
+  asset_add: ['apiAssetAdd', 1], asset_edit: ['apiAssetEdit', 1], asset_move: ['apiAssetMove', 1], asset_status: ['apiAssetStatus', 1], asset_kind: ['apiAssetKindSave', 1], asset_import: ['apiAssetImport', 1],
+  history: ['apiStockHistory', 1], history_undo: ['apiStockHistoryUndo', 1] };
+
 const pbkdf2 = (pw, saltB64, iter) => crypto.pbkdf2Sync(Buffer.from(String(pw), 'utf8'), Buffer.from(String(saltB64 || ''), 'base64'), Number(iter) || ITER, 32, 'sha256').toString('base64');
 const sha = (s) => crypto.createHash('sha256').update(String(s)).digest('base64');
 const truthy = (v) => v === true || String(v).toUpperCase() === 'TRUE';
@@ -162,6 +168,17 @@ class LocalGateway {
     return { changed: true };
   }
 
+  /** ชื่อที่แสดง: จำชื่อบนเว็บก่อนแก้ไว้ (name_wait) เพื่อไม่ให้รอบดึงข้อมูลเขียนทับจนกว่าเว็บจะรับชื่อใหม่ */
+  setName(name) {
+    const { row } = this._auth(this.token), n = String(name || '').replace(/\s+/g, ' ').trim();
+    if (!n) throw err('EMPTY', 'ยังไม่ได้ระบุชื่อ'); if (n.length > 100) throw err('LONG', 'ชื่อยาวเกิน 100 ตัวอักษร');
+    if (n !== String(row.display_name || '')) {
+      const w = this.main.meta('name_wait', {}) || {}; if (!w[row.username]) w[row.username] = { was: String(row.display_name || '') }; this.main.setMeta('name_wait', w);
+      this._write(() => this.host.update('AppUsers', row._row, { display_name: n, updated_at: this.stamp() }));
+    }
+    return { display_name: n };
+  }
+
   hasRecovery(username) { return !!(this.main.meta('recovery', {}) || {})[username]; }
 
   /** ออกรหัสกู้คืนใหม่ให้ผู้ที่ล็อกอินอยู่ (แสดงครั้งเดียว เก็บแต่ค่าแฮช) */
@@ -221,10 +238,11 @@ class LocalGateway {
       case 'logout': return this.logout();
       case 'change_password': return this.changePassword(p.old_password, p.new_password);
       case 'recovery_new': return this.recoveryNew();
+      case 'set_name': return this.setName(p.name);
       case 'pull': return this.pullData(p.since, p.include || {});
       case 'save': return write('apiProcSave', [p.payload || {}]);
       case 'confirm': return write('apiProcConfirm', [p.payload || {}, p.step]);
-      case 'void': return write('apiProcVoid', [p.proc_id, p.reason]);
+      case 'void': return this._write(() => { try { h.ctx.stockGuardVoid_(p.proc_id); } catch (e) { throw err('FAILED', e.message); } return run('apiProcVoid', [p.proc_id, p.reason]); }); // ลงบัญชีพัสดุแล้ว ต้องยกเลิกใบรับ/ใบเบิกก่อน
       case 'log': return run('apiProcLog', [p.proc_id]);
       case 'vendor_save': return write('apiProcSaveVendor', [p.vendor || {}]);
       case 'dept_add': return write('apiProcAddDepartment', [p.dept || {}]);
@@ -237,6 +255,12 @@ class LocalGateway {
         const fn = { all: 'apiItemAll', save: 'apiItemSave', active: 'apiItemActive' }[String(p.op || '')];
         if (!fn) throw err('UNKNOWN_ACTION', 'ไม่รู้จักคำสั่ง item "' + p.op + '"');
         return p.op === 'all' ? run(fn, []) : write(fn, (p.args || []).slice(0, 2));
+      }
+      case 'stock': { // บัญชีวัสดุและทะเบียนครุภัณฑ์ (gas/Stock.js)
+        const fn = STOCK_OPS[String(p.op || '')], a = (p.args || []).slice(0, 2);
+        if (!fn) throw err('UNKNOWN_ACTION', 'ไม่รู้จักคำสั่ง stock "' + p.op + '"');
+        if (p.op === 'history_check') return run(fn[0], [Object.assign({}, a[0], { commit: false })]); // ตรวจอย่างเดียว
+        return fn[1] ? write(fn[0], a) : run(fn[0], a);
       }
       case 'plan': return this.plan(String(p.op || ''), (p.args || []).slice(0, 2), run, write, row);
       case 'db': return this.db(String(p.op || ''), (p.args || [])[0] || {}, row);
@@ -312,4 +336,4 @@ class LocalGateway {
   bump() { this.host.ctx.bumpDataVersion_(); this.main.save(); }
 }
 
-module.exports = { LocalGateway, pbkdf2, newCode, normCode, ITER, STAFF };
+module.exports = { STOCK_OPS, LocalGateway, pbkdf2, newCode, normCode, ITER, STAFF };

@@ -271,7 +271,7 @@ var staff = D.isStaff, nWait = D.wishes.filter(function (w) { return w.state ===
         var x = e.target.closest('[data-w]'); if (!x || saving) return; var a = x.getAttribute('data-w'), id = x.getAttribute('data-id');
         if (a === 'save') saveWish();
         else if (a === 'open') { FORM = true; drawWish(); $('wf-plan').focus(); }
-        else if (a === 'job') { document.querySelector('#main-nav [data-view=proc]').click(); U().newFromWish(wish(id)); }
+        else if (a === 'job') { window.App.setView('proc'); U().newFromWish(wish(id)); }
         else if (a === 'new') { FORM = false; W = blankWish(); drawWish(); }
         else if (a === 'ref') { readWish(); var r = refs({ item_code: W.item_code, description: W.description })[Number(x.getAttribute('data-n'))].r; W.brand = r.brand; W.spec = join([r.model, r.spec]); if (!W.unit) W.unit = r.unit; drawWish(); }
         else if (a === 'edit') { var s = wish(id); W = { wish_id: id, project_id: String(s.project_id || ''), activity_name: s.activity_name, project_name: s.project_name, requester: s.requester, item_code: String(s.item_code || ''), description: s.item_name, qty: String(s.qty), unit: s.unit, brand: s.brand, spec: s.spec, strict: s.strict, wish_reason: s.wish_reason }; FORM = true; drawWish(); $('wish-form').scrollIntoView({ block: 'start', behavior: 'smooth' }); }

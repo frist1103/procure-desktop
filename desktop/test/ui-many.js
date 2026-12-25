@@ -9,13 +9,13 @@ app.whenReady().then(async () => {
   const ms = (c, u) => js(`(async()=>{const t=performance.now();${c};for(let i=0;i<1200;i++){if(${u})break;await new Promise(r=>requestAnimationFrame(r))}return Math.round(performance.now()-t)})()`);
   try {
     await until("!document.getElementById('v-setup').classList.contains('hidden')", 's'); await js(`document.getElementById('s-url').value=${JSON.stringify(K.url)};document.getElementById('s-save').click()`); await until("!document.getElementById('v-login').classList.contains('hidden')", 'l');
-    T['เข้าสู่ระบบถึงหน้าแรก'] = await ms("document.getElementById('l-user').value='officer1';document.getElementById('l-pass').value='NewPass9999';document.getElementById('f-login').requestSubmit()", "document.querySelectorAll('#proc-list tr.p-card').length>=40"); await wait(1500); await shot('many');
+    T['เข้าสู่ระบบถึงหน้าแรก'] = await ms("document.getElementById('l-user').value='officer1';document.getElementById('l-pass').value='NewPass9999';document.getElementById('f-login').requestSubmit()", "document.querySelectorAll('#proc-list tr.p-card').length>=40"); await wait(1500); await js("App.setView('proc');1"); await wait(300); await shot('many');
     const id = await js("document.querySelectorAll('#proc-list tr.p-card')[20].dataset.id");
     T['เปิดงาน'] = await ms(`document.querySelector('tr[data-id="${id}"] .nm').click()`, `document.getElementById('act-main')&&ProcUI.isOpen('${id}')`);
     T['กลับหน้าแรก'] = await ms("document.getElementById('ed-back').click()", "document.querySelector('#proc-list tr.p-card').offsetParent");
     T['ค้นหา'] = await ms("var q=document.getElementById('p-q');q.value='ชุดที่ 480';q.dispatchEvent(new Event('input',{bubbles:true}))", "document.querySelectorAll('#proc-list tr.p-card').length===1");
-    T['ไปทะเบียน'] = await ms("document.querySelector('[data-view=reg]').click()", "document.querySelector('#page-vendor table')"); T['กลับ'] = await ms("document.querySelector('[data-view=proc]').click()", "!document.getElementById('page-proc').hidden");
-    T['งานในเครื่องสะดุดนานสุด'] = await js("(async()=>{document.querySelector('[data-view=proc]').click();let m=0,p=performance.now();for(let i=0;i<90;i++){await new Promise(r=>requestAnimationFrame(r));const n=performance.now();m=Math.max(m,n-p);p=n}return Math.round(m)})()");
+    T['ไปทะเบียน'] = await ms("Tools.open('reg')", "document.querySelector('#page-vendor table')"); T['กลับ'] = await ms("Tools.open('proc')", "!document.getElementById('page-proc').hidden");
+    T['งานในเครื่องสะดุดนานสุด'] = await js("(async()=>{Tools.open('proc');let m=0,p=performance.now();for(let i=0;i<90;i++){await new Promise(r=>requestAnimationFrame(r));const n=performance.now();m=Math.max(m,n-p);p=n}return Math.round(m)})()");
     console.log('MS', JSON.stringify(T), K.errs.join('|'));
   } catch (e) { console.log('FAIL', e.message, K.errs.join('|')); }
   console.log('DONE'); await K.m.close(); app.exit(0);

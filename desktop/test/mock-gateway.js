@@ -65,11 +65,12 @@ function createMock() {
           return { username: k, roles: st.users[k].roles.join(','), active: st.users[k].active === false ? 'FALSE' : 'TRUE', must_change: st.users[k].must_change ? 'TRUE' : 'FALSE', display_name: st.users[k].display_name || '',
             pw_salt: salt, pw_iter: 2000, pw_hash: crypto.pbkdf2Sync(Buffer.from(st.users[k].password, 'utf8'), Buffer.from(salt, 'base64'), 2000, 32, 'sha256').toString('base64'), updated_at: st.users[k].updated_at || '' };
         });
+        const more = (base, rows) => st.fullExport ? [...new Set(base.concat(...rows.map((r) => Object.keys(r))))] : base, pr = procs.map((d) => d.proc), it = [].concat(...procs.map((d) => d.items.map((i) => Object.assign({ proc_id: d.proc.proc_id }, i))));
         const T = {
           Config: compact([{ key: 'school_name', value: 'โรงเรียนทดสอบ' }, { key: 'fiscal_year_current', value: '2570' }].concat(st.planSheetUrl ? [{ key: 'plan_sheet_url', value: st.planSheetUrl }] : []), ['key', 'value', 'note']),
           Vendor: compact(st.vendors || [{ vendor_id: 'V1', vendor_name: 'ร้านทดสอบ', branch: '' }], ['vendor_id', 'vendor_name', 'branch']),
-          Procurement: compact(procs.map((d) => d.proc), ['proc_id', 'fiscal_year', 'proc_no', 'status', 'subject', 'vendor_id', 'total_amount', 'updated_at', 'rev']),
-          ProcItem: compact([].concat(...procs.map((d) => d.items)), ['proc_id', 'line_no', 'description', 'qty', 'unit', 'unit_price', 'amount']),
+          Procurement: compact(pr, more(['proc_id', 'fiscal_year', 'proc_no', 'status', 'subject', 'vendor_id', 'total_amount', 'updated_at', 'rev'], pr)),
+          ProcItem: compact(it, more(['proc_id', 'line_no', 'description', 'qty', 'unit', 'unit_price', 'amount'], it)),
           Counter: compact([{ counter_key: 'PROC', fiscal_year: '2570', last_no: st.counter.PROC, prefix: '' }].concat(st.counter.INSPECT ? [{ counter_key: 'INSPECT_ORDER', fiscal_year: '2570', last_no: st.counter.INSPECT, prefix: 'พ' }] : []), ['counter_key', 'fiscal_year', 'last_no', 'prefix', 'note']),
           NumberLog: compact((st.numberLog || [{ series_key: 'PROC', year: '2570', no: 18, no_text: '18/2570', status: 'used' }]), ['series_key', 'year', 'no', 'no_text', 'proc_id', 'at', 'by', 'status', 'note']),
           AppUsers: compact(users, ['username', 'display_name', 'roles', 'active', 'must_change', 'pw_hash', 'pw_salt', 'pw_iter', 'updated_at']),
@@ -83,7 +84,7 @@ function createMock() {
             ItemBrand: compact(st.brands || [], ['brand_id', 'item_code', 'item_name', 'brand', 'model', 'spec', 'unit', 'price', 'price_date', 'shop', 'active']),
             FormTemplate: compact((st.forms || []).map((f, i) => Object.assign({ seq: i + 1, active: 'TRUE', step: [1, 1, 1, 2, 2, 3, 3, 3, 3, 3, 4, 5][i] || 1 }, f)), ['form_key', 'form_name', 'seq', 'active', 'step']),
             Signers: compact([{ sign_key: 'DIRECTOR', sign_label: 'ผู้อำนวยการ', person_id: 'P1', active: 'TRUE' }, { sign_key: 'PROC_OFFICER', sign_label: 'เจ้าหน้าที่', person_id: 'P5', active: 'TRUE' }, { sign_key: 'PROC_HEAD', sign_label: 'หัวหน้าเจ้าหน้าที่', person_id: 'P6', active: 'TRUE' }], ['sign_key', 'sign_label', 'person_id', 'active']),
-            ProcSpec: compact([], ['proc_id', 'section', 'line_no', 'text']), ProcCommittee: compact([], ['proc_id', 'kind', 'seq', 'person_id', 'role_label']), ProcQuote: compact([], ['proc_id', 'seq', 'vendor_id', 'offered_price', 'agreed_price'])
+            ProcSpec: compact([], ['proc_id', 'section', 'line_no', 'text']), ProcCommittee: compact([].concat(...procs.map((d) => (d.committees || []).map((c) => Object.assign({ proc_id: d.proc.proc_id }, c)))), ['proc_id', 'kind', 'seq', 'person_id', 'role_label']), ProcQuote: compact([], ['proc_id', 'seq', 'vendor_id', 'offered_price', 'agreed_price'])
           } : {}),
           ProjectInbox: compact(st.inbox || [], ['inbox_id', 'project_id', 'activity_name', 'data_json', 'state', 'at', 'client'])
         };

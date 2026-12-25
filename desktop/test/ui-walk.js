@@ -40,7 +40,7 @@ app.whenReady().then(async () => {
     await click('#main-nav [data-view=wish]'); await wait(300); await shot('wish'); await click('#main-nav [data-view=proc]');
     ok(await js("!!document.querySelector('[data-tp=text].on [data-sp=spec]')"), 'ไปเมนูอื่นแล้วกลับมา เรื่องที่เปิดไว้ยังเปิดอยู่');
     await click('#main-nav [data-view=reg]'); await wait(200); await shot('reg-vendor'); await click('[data-t=plan]'); await wait(300); await shot('reg-plan'); await click('[data-t=brand]'); await wait(300); await shot('reg-brand');
-    await click('#btn-settings'); await wait(400); await shot('settings'); await js("document.getElementById('adm').open=true;document.getElementById('adm').scrollIntoView()"); await shot('settings-admin');
+    await click('#btn-settings'); await wait(400); await shot('settings'); await js("App.settings('backup');1"); await shot('settings-admin');
     await click('#main-nav [data-view=proc]'); await click('#main-nav [data-view=proc]'); await wait(400); await shot('home-end');
     await click('#main-nav [data-view=wish]'); await wait(200); await click('[data-w=job]'); await wait(300); await shot('from-wish'); ok(await js("document.querySelector('.item-desc').value.includes('กระดาษ')&&!!document.querySelector('#plan-card')"), 'เริ่มงานจากคำขอ: ของและกิจกรรมตามมา');
     // ออฟไลน์: หน้าของคนทำงานไม่มีเรื่องอินเทอร์เน็ต

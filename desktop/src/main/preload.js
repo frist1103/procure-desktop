@@ -1,5 +1,5 @@
 'use strict';
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 const call = (name) => (...args) => ipcRenderer.invoke(name, ...args);
 contextBridge.exposeInMainWorld('api', {
   state: call('state'), start: call('start'), saveSettings: call('saveSettings'), login: call('login'),
@@ -8,7 +8,9 @@ contextBridge.exposeInMainWorld('api', {
   docInfo: call('docInfo'), docChooseRoot: call('docChooseRoot'), docOpenRoot: call('docOpenRoot'), docOpenLog: call('docOpenLog'), docSetPdf: call('docSetPdf'), docRefresh: call('docRefresh'), docActive: call('docActive'),
   mainInfo: call('mainInfo'), mainMigrate: call('mainMigrate'), mainHandover: call('mainHandover'), mainForceRelease: call('mainForceRelease'), backupNow: call('backupNow'), backupOpen: call('backupOpen'),
   updateState: call('updateState'), updateCheck: call('updateCheck'), updateDownload: call('updateDownload'), updateInstall: call('updateInstall'),
-  jobFolder: call('jobFolder'), docFs: call('docFs'), copyText: call('copyText'), db: call('db'), activityList: call('activityList'), sysInfo: call('sysInfo'),
+  attach: call('attach'), notes: call('notes'), pack: call('pack'), report: call('report'), edit: call('edit'), canPaste: call('canPaste'), setDisplayName: call('setDisplayName'),
+  filePath: (f) => { try { return webUtils.getPathForFile(f); } catch (e) { return ''; } },
+  jobFolder: call('jobFolder'), docFs: call('docFs'), copyText: call('copyText'), db: call('db'), register: call('register'), activityList: call('activityList'), sysInfo: call('sysInfo'),
   onActivity: (fn) => ipcRenderer.on('activity', (_e, a) => fn(a)),
   onNotice: (fn) => ipcRenderer.on('notice', (_e, m) => fn(m)),
   onUpdate: (fn) => ipcRenderer.on('update', (_e, u) => fn(u)),

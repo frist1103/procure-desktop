@@ -41,9 +41,9 @@ app.whenReady().then(async () => {
     const T = {};
     T['เปิดงาน'] = await ms(`document.querySelector('tr[data-id="${id}"] .nm').click()`, "document.getElementById('act-main')");
     T['เปลี่ยนขั้น'] = await ms("document.querySelector('[data-step=\"2\"]').click()", "document.querySelector('[data-top=vendor]')");
-    T['ไปคำขอ'] = await ms("document.querySelector('[data-view=wish]').click()", "document.querySelector('#page-wish [data-w=job]')");
-    T['ไปทะเบียน'] = await ms("document.querySelector('[data-view=reg]').click()", "document.querySelector('#page-vendor table')");
-    T['กลับงาน'] = await ms("document.querySelector('[data-view=proc]').click()", "!document.getElementById('page-proc').hidden");
+    T['ไปคำขอ'] = await ms("Tools.open('wish')", "document.querySelector('#page-wish [data-w=job]')");
+    T['ไปทะเบียน'] = await ms("Tools.open('reg')", "document.querySelector('#page-vendor table')");
+    T['กลับงาน'] = await ms("Tools.open('proc')", "!document.getElementById('page-proc').hidden");
     T['กลับหน้าแรก'] = await ms("document.getElementById('ed-back').click()", "document.querySelector('#proc-list tr.p-card').offsetParent");
     console.log('MS', JSON.stringify(T)); ok(Object.values(T).every((x) => x < 250), 'ทุกหน้าขึ้นภายใน 0.25 วินาที');
     ok(await js("!document.querySelector('.loading:not([hidden]),.busybar:not([hidden])')"), 'ไม่มีแถบโหลดค้าง');

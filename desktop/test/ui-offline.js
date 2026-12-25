@@ -36,7 +36,7 @@ app.whenReady().then(async () => {
       await js('window.confirm=()=>true;1'); await click('#mig-btn');
       await until("document.getElementById('m-msg').textContent.includes('ย้ายเสร็จ')", 'ย้ายเสร็จ', 20000); ok(true, await T('#m-msg')); await shot('migrated');
       let s = await S(); ok(s.mode === 'local', 'โหมดเครื่องเป็นเครื่องหลัก (' + s.mode + ')'); ok(!!K.st.claimed, 'เว็บรับรู้ว่าเครื่องนี้เป็นเครื่องหลัก');
-      await click('#btn-settings');
+      await js("App.setView('proc');1");
       // ตัดอินเทอร์เน็ตตลอดจากนี้
       K.st.offline = true;
       const t0 = Date.now(); await click('#p-new'); console.log('MS งานใหม่', Date.now() - t0);
@@ -83,7 +83,7 @@ app.whenReady().then(async () => {
       await js("document.getElementById('l-user').value='officer1';document.getElementById('l-pass').value='NewPass9999';document.getElementById('f-login').requestSubmit()");
       await until("document.querySelectorAll('#proc-list tr.p-card').length>=7", 'เข้าสู่ระบบในเครื่อง'); ok(true, 'เข้าสู่ระบบในเครื่องโดยไม่มีอินเทอร์เน็ต');
       // ออกรหัสกู้คืน
-      await click('#btn-settings'); await wait(300);
+      await js("App.setView('me');1"); await wait(300);
       ok(await js("!document.getElementById('rec-need').hidden"), 'เตือนให้ออกรหัสกู้คืน');
       await click('#btn-rec'); await until("!!document.querySelector('.modal .code')", 'รหัสกู้คืน'); const code = (await T('.modal .code')).trim(); await shot('recovery');
       ok(/^[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(code), 'ได้รหัสกู้คืน 16 ตัว'); await press('จดบันทึกแล้ว', '.modal button'); await wait(200);

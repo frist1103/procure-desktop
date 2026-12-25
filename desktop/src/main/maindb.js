@@ -88,8 +88,9 @@ class MainDb {
     });
     this.db.run('BEGIN');
     try {
-      this.tables().forEach((t) => this.db.run('DROP TABLE IF EXISTS ' + tname(t.name)));
-      this.db.run('DELETE FROM _tables');
+      // ตารางที่เครื่องเป็นเจ้าของแต่เว็บยังไม่มีที่เก็บ (info.keep เช่น บัญชีวัสดุ) คงของเดิมไว้ เพราะเป็นฉบับเดียว
+      const keep = this.tables().filter((t) => info && (info.keep || []).indexOf(t.name) >= 0 && !data.tables[t.name]).map((t) => t.name);
+      this.tables().filter((t) => keep.indexOf(t.name) < 0).forEach((t) => { this.db.run('DROP TABLE IF EXISTS ' + tname(t.name)); this.db.run('DELETE FROM _tables WHERE name=?', [t.name]); });
       for (const n of names) {
         const t = data.tables[n];
         const cols = t.cols.map(String);
@@ -103,7 +104,7 @@ class MainDb {
       }
       this.setMeta('source', { env: data.env || '', version: data.version || '', data_version: data.data_version === undefined ? '' : String(data.data_version), server_time: data.server_time || '' });
       this.setMeta('migrated_at', new Date().toISOString());
-      if (info) this.setMeta('migrated_by', info);
+      if (info) this.setMeta('migrated_by', { username: info.username, device: info.device });
       this.db.run('COMMIT');
     } catch (e) { this.db.run('ROLLBACK'); throw e; }
     this.dirty = true;

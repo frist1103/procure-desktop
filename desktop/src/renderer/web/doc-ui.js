@@ -1,10 +1,10 @@
-/* doc-ui.js — หน้า "เอกสาร" แบบ File Explorer: ปุ่มย้อนกลับ/ไปหน้า/ขึ้น แถบที่อยู่ ค้นหา แผงโฟลเดอร์ซ้าย รายการไฟล์ขวา
+/* doc-ui.js — หน้า "เอกสาร" แบบ File Explorer: คำสั่งด้านบน แผงโฟลเดอร์ซ้าย รายการไฟล์ขวา · ที่อยู่และปุ่มย้อนกลับใช้ของแถบบนสุด (app.js)
  * คลิก = เลือก · ดับเบิลคลิกหรือ Enter = เปิด · คลิกขวา = คำสั่ง · ใช้แป้นพิมพ์เหมือน Windows (ลูกศร Backspace Alt+ลูกศร F5 Ctrl+C Ctrl+F)
  * อ่านโฟลเดอร์จริงทีละโฟลเดอร์ผ่าน window.api.docFs (src/main/docfs.js) เก็บไว้แค่โฟลเดอร์ที่เปิดอยู่ */
 (function () {
   'use strict';
   var A = window.App, $ = A.$, esc = A.esc, FX = window.FX;
-  var CUR = null, HIST = [], POS = -1, SEL = {}, LEAD = '', Q = '', FORM = '', HITS = null, SORT = {}, VIEW = 'list', PINS = null, seq = 0, ROWS = [], YEARS = [], LOADED = false, qT = null, typed = '', typedT = null;
+  var CUR = null, SEL = {}, LEAD = '', Q = '', FORM = '', HITS = null, SORT = {}, VIEW = 'list', PINS = null, seq = 0, GOING = 0, ROWS = [], YEARS = [], LOADED = false, qT = null, typed = '', typedT = null;
   function U() { return window.ProcUI; }
   function api(op, a) { return window.api.docFs(op, a || {}).then(function (r) { if (!r.ok) { var e = new Error(r.error.message); e.code = r.error.code; throw e; } return r.data; }); }
   function bad(e) { A.toast(e.message, true); }
@@ -56,33 +56,24 @@
   function line(k) { return '<svg class="xl" viewBox="0 0 24 24" aria-hidden="true"><path d="' + LN[k] + '"/></svg>'; }
 
   // ---------- วาด ----------
-  var CMDS = [['open', 'open', 'เปิด'], ['copy', 'copy', 'คัดลอกไฟล์'], ['path', 'link', 'คัดลอกที่อยู่'], ['win', 'win', 'เปิดใน File Explorer'], ['job', 'job', 'ไปที่งานจัดซื้อ']];
+  var CMDS = [['open', 'open', 'เปิด'], ['copy', 'copy', 'คัดลอกไฟล์'], ['out', 'out', 'ส่งออกไปที่อื่น'], ['print', 'print', 'พิมพ์'], ['job', 'job', 'ไปที่งานจัดซื้อ']];
   function frame() {
     var root = $('page-doc'); if ($('dx')) return;
     var nb = function (id, ic, t) { return '<button type="button" class="xn" id="' + id + '" title="' + t + '" aria-label="' + t + '">' + line(ic) + '</button>'; };
-    root.innerHTML = '<div class="dx" id="dx"><div class="dx-nav">' + nb('dx-back', 'back', 'ย้อนกลับ (Alt+ลูกศรซ้าย)') + nb('dx-fwd', 'fwd', 'ไปข้างหน้า (Alt+ลูกศรขวา)') + nb('dx-up', 'up', 'ขึ้นหนึ่งระดับ (Alt+ลูกศรขึ้น)') + nb('dx-re', 're', 'อ่านใหม่ (F5)') +
-      '<div class="dx-addr" id="dx-addr"><nav id="dx-crumbs" aria-label="ที่อยู่"></nav><input id="dx-path" aria-label="พิมพ์ที่อยู่โฟลเดอร์ หรือเลขที่งาน" spellcheck="false" autocomplete="off" hidden></div>' +
+    root.innerHTML = '<div class="dx" id="dx"><div class="dx-cmd" role="toolbar" aria-label="คำสั่ง">' + nb('dx-up', 'up', 'ขึ้นหนึ่งระดับ (Alt+ลูกศรขึ้น)') + nb('dx-re', 're', 'อ่านใหม่ (F5)') + '<i class="vl"></i>' + CMDS.map(function (c) { return '<button type="button" class="xc" data-c="' + c[0] + '" title="' + c[2] + '">' + A.ic(c[1]) + '<span>' + c[2] + '</span></button>'; }).join('') +
+      '<span class="sp"></span><select id="dx-form" aria-label="ชนิดเอกสาร" title="แสดงเฉพาะเอกสารชนิดนี้"></select><div class="xv" role="group" aria-label="มุมมอง"><button type="button" data-v="list">รายละเอียด</button><button type="button" data-v="icon">ไอคอน</button></div>' +
       '<input class="dx-q" id="dx-q" type="search" aria-label="ค้นหาเอกสาร" autocomplete="off"></div>' +
-      '<div class="dx-cmd" role="toolbar" aria-label="คำสั่ง">' + CMDS.map(function (c) { return '<button type="button" class="xc" data-c="' + c[0] + '">' + line(c[1]) + '<span>' + c[2] + '</span></button>'; }).join('') +
-      '<span class="sp"></span><select id="dx-form" aria-label="ชนิดเอกสาร" title="แสดงเฉพาะเอกสารชนิดนี้"></select><div class="xv" role="group" aria-label="มุมมอง"><button type="button" data-v="list">รายละเอียด</button><button type="button" data-v="icon">ไอคอน</button></div></div>' +
       '<div class="dx-b"><nav class="dx-l" id="dx-l" aria-label="โฟลเดอร์"></nav><div class="dx-m" id="dx-m" tabindex="0" role="listbox" aria-multiselectable="true" aria-label="รายการในโฟลเดอร์"></div></div><div class="dx-s" id="dx-s" role="status"></div></div>';
     bind();
   }
-  function crumbs() {
-    var parts = CUR.rel.split('/').filter(String), h = '<button type="button" data-go="">' + line('home') + 'เอกสารทั้งหมด</button>', r = '';
-    parts.forEach(function (p) { r += (r ? '/' : '') + p; h += '<i aria-hidden="true">›</i><button type="button" data-go="' + esc(r) + '" title="' + esc(p) + '">' + esc(p) + '</button>'; });
-    var el = $('dx-crumbs'); el.innerHTML = h; el.scrollLeft = el.scrollWidth;
-    $('dx-back').disabled = POS <= 0; $('dx-fwd').disabled = POS >= HIST.length - 1; $('dx-up').disabled = !CUR.rel;
-    $('dx-q').placeholder = 'ค้นหาใน ' + (parts[parts.length - 1] || 'เอกสารทั้งหมด');
-  }
+  function crumbs() { var parts = CUR.rel.split('/').filter(String); $('dx-up').disabled = !CUR.rel; $('dx-q').placeholder = 'ค้นหาใน ' + (parts[parts.length - 1] || 'เอกสารทั้งหมด'); A.crumb(); }
   function pins() { if (!PINS) PINS = ((window.__docPrefs && window.__docPrefs()) || {}).pins || []; return PINS; }
   function side() {
-    var it = function (r, ic, n, sub, x) { return '<div class="dl' + (CUR.rel === r && !HITS ? ' on' : '') + '"><button type="button" data-go="' + esc(r) + '"' + (CUR.rel === r && !HITS ? ' aria-current="true"' : '') + ' title="' + esc(n) + '">' + ic + '<span>' + esc(n) + (sub ? '<small>' + esc(sub) + '</small>' : '') + '</span></button>' + (x || '') + '</div>'; };
-    var h = it('', line('home'), 'เอกสารทั้งหมด') + YEARS.map(function (y) { return it(y.r, icon('f'), y.n); }).join('');
-    if (pins().length) h += '<h4>ปักหมุดไว้</h4>' + pins().map(function (p) { return it(p.r, icon('f'), p.n, '', '<button type="button" class="px" data-unpin="' + esc(p.r) + '" title="เลิกปักหมุด" aria-label="เลิกปักหมุด ' + esc(p.n) + '">×</button>'); }).join('');
+    var on = function (r) { return CUR.rel === r && !HITS; }, it = function (r, ic, n, x) { return { t: n, ic: ic, on: on(r), at: 'data-go="' + esc(r) + '"', x: x }; };
     var rec = U().jobs().filter(function (j) { return j.status !== 'void'; }).slice(0, 6);
-    if (rec.length) h += '<h4>งานล่าสุด</h4>' + rec.map(function (j) { return '<div class="dl"><button type="button" data-gojob="' + esc(j.proc_id) + '" title="' + esc(jname(j)) + '">' + icon('j') + '<span>' + esc(jname(j)) + '<small>' + esc(U().docNo(j) ? 'เลขที่ ' + U().docNo(j) : 'ยังไม่มีเลขที่') + '</small></span></button></div>'; }).join('');
-    var el = $('dx-l'); if (el.__h !== h) { el.__h = h; el.innerHTML = h; }
+    A.side($('dx-l'), 'doc', [{ id: 'all', h: 'ปีงบประมาณ', items: [it('', line('home'), 'เอกสารทั้งหมด')].concat(YEARS.map(function (y) { return it(y.r, icon('f'), y.n); })) },
+      { id: 'pin', h: 'ปักหมุดไว้', items: pins().map(function (p) { return it(p.r, icon('f'), p.n, '<button type="button" class="px" data-unpin="' + esc(p.r) + '" title="เลิกปักหมุด" aria-label="เลิกปักหมุด ' + esc(p.n) + '">×</button>'); }) },
+      { id: 'rec', h: 'งานล่าสุด', items: rec.map(function (j) { return { t: jname(j), sub: U().docNo(j) ? 'เลขที่ ' + U().docNo(j) : 'ยังไม่มีเลขที่', ic: icon('j'), at: 'data-gojob="' + esc(j.proc_id) + '"' }; }) }]);
   }
   function cols() { return HITS ? [['n', 'ชื่อ'], ['', 'ที่อยู่', 'at'], ['t', 'วันที่แก้ไข', 'tm'], ['k', 'ประเภท', 'kd'], ['s', 'ขนาด', 'sz']] : isYear(CUR.rel) ? [['n', 'ชื่อ'], ['st', 'สถานะงาน', 'kd'], ['t', 'วันที่แก้ไข', 'tm'], ['k', 'ประเภท', 'kd']] : [['n', 'ชื่อ'], ['t', 'วันที่แก้ไข', 'tm'], ['k', 'ประเภท', 'kd'], ['s', 'ขนาด', 'sz']]; }
   function draw(keep) {
@@ -108,7 +99,8 @@
   function picked() { return ROWS.filter(function (x) { return SEL[x.r]; }); }
   /** งานที่เกี่ยวข้องกับสิ่งที่เลือก หรือโฟลเดอร์ที่เปิดอยู่ */
   function jobOf() { var p = picked(); var id = p.length ? p[0].id || (!HITS && CUR.job) : !HITS && CUR.job; return id && job(id) ? id : ''; }
-  function can(c) { var p = picked(), real = p.filter(function (x) { return !x.none; }); return { open: p.length === 1, copy: real.length > 0 && real.length === p.length, path: real.length === 1 || (!p.length && !HITS), win: real.length === 1 || (!p.length && !HITS), job: !!jobOf(), pin: p.length === 1 ? p[0].d : !p.length && !HITS && !!CUR.rel }[c]; }
+  function can(c) { var p = picked(), real = p.filter(function (x) { return !x.none; }); var allReal = real.length > 0 && real.length === p.length; return { open: p.length === 1, copy: allReal, out: allReal, print: allReal && p.every(function (x) { return !x.d && /^[wpxig]$/.test(x.ic) && PRINT.test(x.file); }), pdf: p.length === 1 && p[0].ic === 'w' && /\.docx?$/i.test(p[0].file), name: real.length === 1, path: real.length === 1 || (!p.length && !HITS), win: real.length === 1 || (!p.length && !HITS), job: !!jobOf(), pin: p.length === 1 ? p[0].d : !p.length && !HITS && !!CUR.rel }[c]; }
+  var PRINT = /\.(docx?|pdf|xlsx?|jpe?g|png|txt)$/i;
   function mark() {
     var m = $('dx-m'), p = picked(), li = -1;
     Array.prototype.forEach.call(m.querySelectorAll('[data-i]'), function (e) { var x = ROWS[e.getAttribute('data-i')], on = !!SEL[x.r]; if (x.r === LEAD) li = e.getAttribute('data-i'); if ((e.getAttribute('aria-selected') === 'true') !== on) e.setAttribute('aria-selected', String(on)); e.classList.toggle('lead', x.r === LEAD); });
@@ -119,44 +111,34 @@
   }
 
   // ---------- ไปที่ต่าง ๆ ----------
-  function snap() { if (POS >= 0 && $('dx-m')) { HIST[POS].top = $('dx-m').scrollTop; HIST[POS].sel = Object.keys(SEL); HIST[POS].lead = LEAD; } }
-  /** เปิดโฟลเดอร์: อ่านเสร็จแล้วค่อยเปลี่ยนจอ ของเดิมยังอยู่ระหว่างรอ */
+  /** เปิดโฟลเดอร์: อ่านเสร็จแล้วค่อยเปลี่ยนจอ ของเดิมยังอยู่ระหว่างรอ · back = กลับมาจากปุ่มย้อนกลับ { sel, lead, top } */
   function go(rel, o) {
-    o = o || {}; var my = ++seq;
-    return api('list', { rel: rel }).then(function (d) {
+    o = o || {}; var my = ++seq, end = function () { if (GOING === my) GOING = 0; }; if (!o.stay) GOING = my; if (!o.stay && !o.back && CUR && LOADED && !$('page-doc').hidden) A.mark();
+    return api('list', { rel: rel }).then(function (d) { end(); return d; }, function (e) { end(); throw e; }).then(function (d) {
       if (my !== seq || !$('dx')) return;
-      if (!o.stay) snap();
-      if (o.pos !== undefined) POS = o.pos; else if (!o.stay && !(POS >= 0 && HIST[POS].rel === d.rel && !HITS)) { HIST = HIST.slice(0, POS + 1).concat({ rel: d.rel }).slice(-60); POS = HIST.length - 1; }
       var was = CUR ? CUR.rel : ''; CUR = d; HITS = null; if (!o.stay) { Q = ''; FORM = ''; $('dx-q').value = ''; }
       if (!d.rel) YEARS = d.items.filter(function (x) { return x.d; }).sort(function (a, b) { return a.n < b.n ? 1 : -1; });
-      var h = HIST[POS] || {};
-      if (!o.stay) { SEL = {}; LEAD = ''; if (o.pick) { SEL[o.pick] = 1; LEAD = o.pick; } else if (o.pos !== undefined && h.sel) { h.sel.forEach(function (r) { SEL[r] = 1; }); LEAD = h.lead; } }
-      draw(o.stay); if (o.pos !== undefined && h.top) $('dx-m').scrollTop = h.top; if (o.pick) reveal();
+      if (!o.stay) { SEL = {}; LEAD = ''; if (o.pick) { SEL[o.pick] = 1; LEAD = o.pick; } else if (o.back) { (o.back.sel || []).forEach(function (r) { SEL[r] = 1; }); LEAD = o.back.lead || ''; } }
+      draw(o.stay); if (o.back && o.back.top) $('dx-m').scrollTop = o.back.top; if (o.pick) reveal();
       if (!o.stay) { FX.enter($('dx-m').firstElementChild, d.rel.length > was.length ? 'right' : 'left'); if (o.focus !== false) $('dx-m').focus({ preventScroll: true }); }
     });
   }
   function to(rel, o) { return go(rel, o).catch(function (e) { if (e.code === 'NOT_FOUND') pins().some(function (p) { return p.r === rel; }) && unpin(rel); bad(e); }); }
   function up() { if (CUR.rel) to(CUR.rel.split('/').slice(0, -1).join('/'), { pick: CUR.rel }); }
-  function step(n) { if (HITS) { clearQ(); return; } if (HIST[POS + n]) { snap(); to(HIST[POS + n].rel, { pos: POS + n }); } }
   function goJob(id) {
     var j = job(id); if (!j) return;
-    api('search', { q: id, rel: '' }).then(function (d) { var f = d.items.filter(function (x) { return x.d && x.id === id; })[0]; if (f) return to(f.r); A.toast('งานนี้ยังไม่มีเอกสาร จัดทำได้จากหน้างานจัดซื้อ'); }).catch(bad);
+    return api('search', { q: id, rel: '' }).then(function (d) { var f = d.items.filter(function (x) { return x.d && x.id === id; })[0]; if (f) return to(f.r); A.toast('งานนี้ยังไม่มีเอกสาร จัดทำได้จากหน้างานจัดซื้อ'); }).catch(bad);
   }
   function find() {
     var my = ++seq; if (!Q.trim() && !FORM) { HITS = null; SEL = {}; draw(); return; }
     api('search', { q: Q, rel: CUR.rel, form: FORM }).then(function (d) { if (my !== seq || !$('dx')) return; HITS = d; SEL = {}; LEAD = ''; draw(); }).catch(bad);
   }
   function clearQ() { Q = ''; FORM = ''; $('dx-q').value = ''; find(); }
-  function reload() { return !CUR ? Promise.resolve() : api('dirty').then(function () { if (HITS) { find(); return; } return go(CUR.rel, { stay: true }); }).catch(function (e) { if (e.code === 'NOT_FOUND' && CUR.rel) return to(''); bad(e); }); }
+  function reload() { if (!CUR || GOING) return Promise.resolve(); var at = seq; return api('dirty').then(function () { if (at !== seq) return; if (HITS) { find(); return; } return go(CUR.rel, { stay: true }); }).catch(function (e) { if (e.code === 'NOT_FOUND' && CUR.rel) return to(''); bad(e); }); }
 
-  // ---------- แถบที่อยู่ ----------
-  function edit(on) {
-    var i = $('dx-path'); if (on === !i.hidden) return; $('dx-crumbs').hidden = on; i.hidden = !on;
-    if (on) { i.value = CUR.path; i.focus(); i.select(); }
-  }
-  function goText() {
-    var t = $('dx-path').value;
-    api('go', { text: t, from: CUR.rel }).then(function (r) { edit(false); if (r.outside) { A.toast('ที่อยู่นี้อยู่นอกโฟลเดอร์เอกสารของโปรแกรม จึงเปิดใน File Explorer ให้แล้ว'); return; } return to(r.rel, r.file ? { pick: (r.rel ? r.rel + '/' : '') + r.file } : {}); }).catch(function (e) { bad(e); $('dx-path').select(); });
+  /** พิมพ์ที่อยู่ในแถบบนสุด */
+  function goText(t) {
+    return api('go', { text: t, from: CUR ? CUR.rel : '' }).then(function (r) { if (r.outside) { A.toast('ที่อยู่นี้อยู่นอกโฟลเดอร์เอกสารของโปรแกรม จึงเปิดใน File Explorer ให้แล้ว'); return; } return go(r.rel, r.file ? { pick: (r.rel ? r.rel + '/' : '') + r.file } : {}); });
   }
 
   // ---------- คำสั่ง ----------
@@ -166,22 +148,30 @@
     if (!can(c)) return; var p = picked(), x = p[0], rel = x ? x.r : CUR.rel;
     if (c === 'open') openRow(x);
     else if (c === 'copy') api('copy', { rels: p.map(function (y) { return y.r; }) }).then(function (n) { A.toast('คัดลอก ' + n + ' รายการแล้ว นำไปวางในโฟลเดอร์หรืออีเมลได้'); }).catch(bad);
+    else if (c === 'out') api('export', { rels: p.map(function (y) { return y.r; }) }).then(function (n) { if (n) A.toast('ส่งออก ' + n + ' รายการแล้ว'); }).catch(bad);
+    else if (c === 'print') api('print', { rels: p.map(function (y) { return y.r; }) }).then(function (n) { A.toast('ส่ง ' + n + ' ไฟล์ไปที่เครื่องพิมพ์หลักของ Windows แล้ว'); }).catch(bad);
+    else if (c === 'pdf') { A.toast('กำลังเปิดเป็น PDF'); api('pdf', { rel: rel }).then(function (r) { if (r.made) reload(); }).catch(bad); }
+    else if (c === 'name') A.copy(x.file.replace(/\.[^.]+$/, ''), 'คัดลอกชื่อแล้ว');
     else if (c === 'path') { var sep = CUR.root.indexOf('\\') >= 0 ? '\\' : '/'; window.api.copyText([CUR.root.replace(/[\\/]+$/, '')].concat(rel ? rel.split('/') : []).join(sep)).then(function () { A.toast('คัดลอกที่อยู่แล้ว'); }); }
     else if (c === 'win') api('reveal', { rel: rel }).catch(bad);
     else if (c === 'job') A.openJob(jobOf());
     else if (c === 'pin') { if (pins().some(function (y) { return y.r === rel; })) return unpin(rel); PINS = pins().concat({ r: rel, n: x ? x.n : CUR.rel.split('/').pop() }).slice(-12); window.__docPrefs({ pins: PINS }); side(); }
   }
-  function menu(ex, ey) {
-    unmenu(); var p = picked(), rel = p.length ? p[0].r : CUR.rel, pinned = pins().some(function (y) { return y.r === rel; });
-    var a = (p.length ? CMDS : CMDS.slice(2)).concat([['pin', 'pin', pinned ? 'เลิกปักหมุด' : 'ปักหมุดไว้ทางซ้าย']]).filter(function (c) { return can(c[0]); }); if (!p.length) a.push(['re', 're', 'อ่านใหม่']);
-    var el = document.createElement('div'); el.className = 'more-menu dx-menu'; el.id = 'dx-menu'; el.setAttribute('role', 'menu');
-    el.innerHTML = a.map(function (c) { return '<button type="button" role="menuitem" data-mc="' + c[0] + '">' + line(c[1]) + c[2] + '</button>'; }).join('');
-    document.body.appendChild(el); el.style.left = Math.min(ex, innerWidth - el.offsetWidth - 8) + 'px'; el.style.top = Math.min(ey, innerHeight - el.offsetHeight - 8) + 'px';
-    el.onclick = function (e) { var b = e.target.closest('[data-mc]'); if (!b) return; unmenu(); $('dx-m').focus({ preventScroll: true }); if (b.getAttribute('data-mc') === 're') reload(); else cmd(b.getAttribute('data-mc')); };
-    el.onkeydown = function (e) { var bs = Array.prototype.slice.call(el.children), i = bs.indexOf(document.activeElement); if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); bs[(i + (e.key === 'ArrowDown' ? 1 : bs.length - 1)) % bs.length].focus(); } else if (e.key === 'Escape' || e.key === 'Tab') { e.preventDefault(); e.stopPropagation(); unmenu(); $('dx-m').focus({ preventScroll: true }); } };
-    el.firstChild.focus();
+  /** เมนูคลิกขวา: บนไฟล์หรือโฟลเดอร์ = คำสั่งของสิ่งที่เลือก · ที่ว่าง = คำสั่งของโฟลเดอร์ที่เปิดอยู่ */
+  function menu() {
+    var p = picked(), rel = p.length ? p[0].r : CUR.rel, pinned = pins().some(function (y) { return y.r === rel; }), jid = jobOf(), c = function (k, ic, t, key) { return can(k) && { t: t, ic: ic, key: key, go: function () { cmd(k); $('dx-m').focus({ preventScroll: true }); } }; };
+    var pin = c('pin', 'pin', pinned ? 'เลิกปักหมุด' : 'ปักหมุดไว้ทางซ้าย'), tail = [c('path', 'link', 'คัดลอกที่อยู่'), c('win', 'win', 'เปิดใน File Explorer'), pin, '-', c('job', 'job', 'ไปที่งานจัดซื้อ')];
+    if (p.length) return [c('open', 'open', 'เปิด', 'Enter'), c('pdf', 'pdf', 'เปิดเป็น PDF'), c('print', 'print', 'พิมพ์'), '-', c('copy', 'copy', 'คัดลอก' + (p.length > 1 ? ' ' + p.length + ' รายการ' : p[0].d ? 'ทั้งโฟลเดอร์' : 'ไฟล์'), 'Ctrl+C'), c('name', 'row', 'คัดลอกชื่อ'), c('out', 'out', 'ส่งออกไปที่อื่น…'), '-'].concat(tail);
+    var s = sorting(), st = function (k) { return function () { SORT[sortKey()] = { k: k, d: s.k === k ? -s.d : k === 't' || k === 's' ? -1 : 1 }; draw(); }; };
+    return [{ t: 'มุมมอง', ic: 'view', sub: [['list', 'รายละเอียด'], ['icon', 'ไอคอน']].map(function (v) { return { t: v[1], on: VIEW === v[0], go: function () { view(v[0]); } }; }) },
+      { t: 'เรียงตาม', ic: 'sort', sub: cols().filter(function (k) { return k[0]; }).map(function (k) { return { t: k[1] + (s.k === k[0] ? (s.d > 0 ? ' (น้อยไปมาก)' : ' (มากไปน้อย)') : ''), on: s.k === k[0], go: st(k[0]) }; }) },
+      { t: 'เลือกทั้งหมด', ic: 'all', key: 'Ctrl+A', dis: !ROWS.length, go: all }, { t: 'อ่านใหม่', ic: 're', key: 'F5', go: reload }, '-',
+      !HITS && CUR.rel && { t: 'คัดลอกทั้งโฟลเดอร์', ic: 'copy', go: function () { api('copy', { rels: [CUR.rel] }).then(function () { A.toast('คัดลอกทั้งโฟลเดอร์แล้ว นำไปวางที่อื่นได้'); }).catch(bad); } }, !HITS && CUR.rel && { t: 'ส่งออกทั้งโฟลเดอร์ไปที่อื่น…', ic: 'out', go: function () { api('export', { rels: [CUR.rel] }).then(function (n) { if (n) A.toast('ส่งออกแล้ว'); }).catch(bad); } },
+      jid && { t: 'จัดทำเอกสารใหม่', ic: 'job', go: function () { A.openJob(jid, true); } }, jid && window.AttUI && { t: 'เพิ่มไฟล์ในแฟ้มแนบ…', ic: 'clip', go: function () { window.AttUI.open(jid); } }, '-'].concat(tail);
   }
-  function unmenu() { var el = $('dx-menu'); if (el) el.remove(); }
+  A.ctx(function (t) { if (!t.closest('#page-doc') || !CUR) return null; var l = t.closest('[data-gojob]'); if (l) return A.keyMenu('job:' + l.getAttribute('data-gojob')); if (!t.closest('#dx-m') || t.closest('.dh')) return null; return menu(); });
+  function all() { ROWS.forEach(function (x) { if (!x.none) SEL[x.r] = 1; }); mark(); $('dx-m').focus({ preventScroll: true }); }
+  function view(v) { VIEW = v; window.__docPrefs({ view: v }); draw(true); reveal(); }
 
   // ---------- เลือก ----------
   function reveal() { var i = ROWS.map(function (x) { return x.r; }).indexOf(LEAD), el = $('dxr' + i); if (el) { var m = $('dx-m'), a = el.getBoundingClientRect(), b = m.getBoundingClientRect(), hd = VIEW === 'list' ? 38 : 0; if (a.top < b.top + hd) m.scrollTop -= b.top + hd - a.top; else if (a.bottom > b.bottom) m.scrollTop += a.bottom - b.bottom; } }
@@ -205,8 +195,8 @@
     else if (e.key === 'Backspace') { e.preventDefault(); if (HITS) clearQ(); else up(); }
     else if (e.key === 'Escape' && (HITS || picked().length)) { e.stopPropagation(); if (picked().length) { SEL = {}; mark(); } else clearQ(); }
     else if ((e.ctrlKey || e.metaKey) && /^[cแ]$/i.test(e.key)) { if (String(getSelection())) return; e.preventDefault(); cmd('copy'); }
-    else if ((e.ctrlKey || e.metaKey) && /^[aฟ]$/i.test(e.key)) { e.preventDefault(); ROWS.forEach(function (x) { if (!x.none) SEL[x.r] = 1; }); mark(); }
-    else if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) { e.preventDefault(); var el = $('dxr' + i), r = (el || $('dx-m')).getBoundingClientRect(); menu(r.left + 60, r.top + 24); }
+    else if ((e.ctrlKey || e.metaKey) && /^[aฟ]$/i.test(e.key)) { e.preventDefault(); all(); }
+    else if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) { e.preventDefault(); var el = $('dxr' + i), r = (el || $('dx-m')).getBoundingClientRect(); A.pop(menu(), { x: r.left + 60, y: r.top + 24, keys: true }); }
     else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey) { // พิมพ์ตัวอักษรขึ้นต้น กระโดดไปที่ชื่อนั้น
       clearTimeout(typedT); typed += e.key.toLowerCase(); typedT = setTimeout(function () { typed = ''; }, 800); if (e.key === ' ') e.preventDefault();
       var from = typed.length > 1 ? Math.max(0, i) : i + 1; for (var k = 0; k < n; k++) { var x = ROWS[(from + k) % n]; if (x.n.toLowerCase().indexOf(typed) === 0 || x.file.toLowerCase().indexOf(typed) === 0 || String(x.no || '').indexOf(typed) === 0) { pick((from + k) % n); break; } }
@@ -214,41 +204,44 @@
   }
   function bind() {
     var root = $('dx'), m = $('dx-m');
-    $('dx-back').onclick = function () { step(-1); }; $('dx-fwd').onclick = function () { step(1); }; $('dx-up').onclick = up; $('dx-re').onclick = reload;
+    $('dx-up').onclick = up; $('dx-re').onclick = reload;
     root.addEventListener('click', function (e) {
       var g = e.target.closest('[data-go]'), j = e.target.closest('[data-gojob]'), c = e.target.closest('[data-c]'), v = e.target.closest('[data-v]'), s = e.target.closest('[data-sort]'), u = e.target.closest('[data-unpin]');
       if (u) return unpin(u.getAttribute('data-unpin')); if (g) return to(g.getAttribute('data-go')); if (j) return goJob(j.getAttribute('data-gojob')); if (c) return cmd(c.getAttribute('data-c'));
-      if (v) { VIEW = v.getAttribute('data-v'); window.__docPrefs({ view: VIEW }); draw(true); reveal(); return; }
+      if (v) return view(v.getAttribute('data-v'));
       if (s) { var k = s.getAttribute('data-sort'), o = sorting(); SORT[sortKey()] = { k: k, d: o.k === k ? -o.d : k === 't' || k === 's' ? -1 : 1 }; draw(); }
     });
-    $('dx-addr').onclick = function (e) { if (!e.target.closest('button') && $('dx-path').hidden) edit(true); };
-    $('dx-path').onkeydown = function (e) { if (e.key === 'Enter') { e.preventDefault(); goText(); } else if (e.key === 'Escape') { e.stopPropagation(); edit(false); m.focus(); } }; $('dx-path').onblur = function () { edit(false); };
     $('dx-q').oninput = function () { Q = this.value; clearTimeout(qT); qT = setTimeout(find, 180); };
     $('dx-q').onkeydown = function (e) { if (e.key === 'ArrowDown' || e.key === 'Enter') { e.preventDefault(); m.focus(); if (!picked().length) pick(0); } else if (e.key === 'Escape') { e.preventDefault(); clearQ(); m.focus(); } };
     $('dx-form').onchange = function () { FORM = this.value; find(); };
     m.onmousedown = function (e) { var r = e.target.closest('[data-i]'); if (r && e.button === 0) pick(Number(r.getAttribute('data-i')), e); else if (r && e.button === 2) { var x = ROWS[r.getAttribute('data-i')]; if (!SEL[x.r]) pick(Number(r.getAttribute('data-i'))); } else if (!r && !e.target.closest('button')) { SEL = {}; mark(); } if (e.shiftKey) e.preventDefault(); };
     m.ondblclick = function (e) { var r = e.target.closest('[data-i]'); if (r && !e.ctrlKey && !e.shiftKey) openRow(ROWS[r.getAttribute('data-i')]); };
-    m.oncontextmenu = function (e) { e.preventDefault(); if (!e.target.closest('.dh')) menu(e.clientX, e.clientY); };
     m.onkeydown = keys; m.onfocus = function () { if (ROWS.length && !LEAD && !picked().length) { LEAD = ROWS[0].r; mark(); } };
   }
   function shown() { return $('page-doc') && !$('page-doc').hidden && !document.querySelector('.modal-bg') && document.body.classList.contains('in-main') && !$('v-main').classList.contains('hidden'); }
-  document.addEventListener('mousedown', function (e) { if ($('dx-menu') && !e.target.closest('#dx-menu')) unmenu(); if (shown() && (e.button === 3 || e.button === 4)) { e.preventDefault(); step(e.button === 3 ? -1 : 1); } });
   document.addEventListener('keydown', function (e) {
     if (!shown() || !CUR) return; var c = e.ctrlKey || e.metaKey;
-    if (e.altKey && e.key === 'ArrowLeft') { e.preventDefault(); step(-1); } else if (e.altKey && e.key === 'ArrowRight') { e.preventDefault(); step(1); } else if (e.altKey && e.key === 'ArrowUp') { e.preventDefault(); up(); }
+    if (e.altKey && e.key === 'ArrowUp') { e.preventDefault(); up(); }
     else if (e.key === 'F5') { e.preventDefault(); e.stopImmediatePropagation(); reload(); }
     else if (c && /^[feดำ]$/i.test(e.key)) { e.preventDefault(); $('dx-q').focus(); $('dx-q').select(); }
-    else if ((c && /^[lส]$/i.test(e.key)) || (e.altKey && /^[dก]$/i.test(e.key)) || e.key === 'F4') { e.preventDefault(); edit(true); }
+    else if ((c && /^[lส]$/i.test(e.key)) || (e.altKey && /^[dก]$/i.test(e.key)) || e.key === 'F4') { e.preventDefault(); e.stopImmediatePropagation(); A.editAddr(); }
   }, true);
-  window.addEventListener('blur', unmenu);
   window.addEventListener('focus', function () { if (shown() && A.S.user) reload(); }); // อาจมีคนวางหรือลบไฟล์จาก Windows
 
   /** เปิดหน้านี้: ครั้งแรกเริ่มที่โฟลเดอร์บนสุด (มีปีเดียวเข้าไปเลย) ครั้งต่อไปอยู่ที่เดิม */
+  var READY = null, WANT = false;
+  function ready() { return READY || (READY = go('', { focus: false }).then(function () { LOADED = true; })); }
   function show() {
     frame(); if (LOADED) return reload(); var pr = (window.__docPrefs && window.__docPrefs()) || {}; VIEW = pr.view === 'icon' ? 'icon' : 'list';
-    return go('', { focus: false }).then(function () { LOADED = true; var y = String(((A.S.ref || {}).config || {}).fiscal_year_current || ''), f = YEARS.filter(function (x) { return x.n === 'ปีงบประมาณ ' + y; })[0]; if (f && !Q) return go(f.r, { focus: false }); }).catch(bad);
+    return ready().then(function () { if (WANT) return; var y = String(((A.S.ref || {}).config || {}).fiscal_year_current || ''), f = YEARS.filter(function (x) { return x.n === 'ปีงบประมาณ ' + y; })[0]; if (f && !Q) return go(f.r, { focus: false }); }).catch(bad);
   }
-  /** เปิดหน้านี้ที่โฟลเดอร์ที่ระบุ (จากทางลัด) */
-  function open(rel, o) { frame(); return (LOADED ? Promise.resolve() : go('', { focus: false }).then(function () { LOADED = true; })).then(function () { return go(rel, o).catch(function (e) { if (e.code !== 'NOT_FOUND') throw e; A.toast('ยังไม่มีโฟลเดอร์นี้ จึงเปิดเอกสารทั้งหมด'); return go(''); }); }).catch(bad); }
-  window.DocUI = { show: show, open: open, pins: pins, dirty: function () { if (CUR && shown()) reload(); }, reset: function () { CUR = null; HITS = null; HIST = []; POS = -1; SEL = {}; PINS = null; LOADED = false; SORT = {}; YEARS = []; unmenu(); $('page-doc').innerHTML = ''; } };
+  /** เปิดหน้านี้ที่โฟลเดอร์ที่ระบุ (จากหน้าแรก ปุ่มย้อนกลับ หรือแถบที่อยู่) */
+  function open(rel, o) { WANT = true; frame(); return ready().then(function () { return go(rel, o).catch(function (e) { if (e.code !== 'NOT_FOUND') throw e; A.toast('ยังไม่มีโฟลเดอร์นี้ จึงเปิดเอกสารทั้งหมด'); return go(''); }); }).catch(bad); }
+  window.DocUI = { show: show, open: open, pins: pins, job: function (id) { WANT = true; frame(); return ready().then(function () { return goJob(id); }); }, dirty: function () { if (CUR && shown()) reload(); },
+    // แถบที่อยู่และปุ่มย้อนกลับ
+    place: function () { return CUR ? CUR.rel : ''; }, keep: function () { return { sel: Object.keys(SEL), lead: LEAD, top: $('dx-m') ? $('dx-m').scrollTop : 0 }; }, goPlace: function (r, p) { if (CUR && CUR.rel === r && !HITS && LOADED) return reload(); return open(r, { back: (p && p.x) || {} }); },
+    path: function () { return CUR ? CUR.path : ''; }, goText: function (t) { WANT = true; frame(); return ready().then(function () { return goText(t); }); }, backSearch: function () { if (!HITS) return false; clearQ(); return true; },
+    crumbs: function () { if (!CUR) return []; var r = '', a = CUR.rel.split('/').filter(String).map(function (p) { r += (r ? '/' : '') + p; var x = r, j = p; return { t: j, go: function () { to(x); } }; }); if (HITS) a.push({ t: 'ผลการค้นหา' }); return a; },
+    menu: function () { return YEARS.map(function (y) { return { t: y.n, on: !!CUR && CUR.rel.split('/')[0] === y.r, go: function () { A.setView('doc'); open(y.r); } }; }); },
+    reset: function () { CUR = null; HITS = null; SEL = {}; PINS = null; LOADED = false; READY = null; WANT = false; SORT = {}; YEARS = []; $('page-doc').innerHTML = ''; } };
 })();

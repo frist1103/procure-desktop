@@ -15,8 +15,8 @@ app.whenReady().then(async () => {
     await until("!document.getElementById('v-setup').classList.contains('hidden')", 's'); await js(`document.getElementById('s-url').value=${JSON.stringify(K.url)};document.getElementById('s-save').click()`); await until("!document.getElementById('v-login').classList.contains('hidden')", 'l');
     await js("document.getElementById('l-user').value='officer1';document.getElementById('l-pass').value='NewPass9999';document.getElementById('f-login').requestSubmit()");
     await until("document.querySelectorAll('#proc-list tr.p-card').length>=40", 'home', 20000);
-    await js('window.confirm=()=>true;1'); await click('#btn-settings'); await js("document.getElementById('adm').open=true;1"); await until("!document.getElementById('m-migrate').classList.contains('hidden')", 'm');
-    await click('#m-migrate'); await until("document.getElementById('m-msg').textContent.includes('ย้ายเสร็จ')", 'mig', 30000); await click('#btn-settings');
+    await js('window.confirm=()=>true;1'); await click('#btn-settings'); await js("App.settings('local');1"); await until("!document.getElementById('m-migrate').classList.contains('hidden')", 'm');
+    await click('#m-migrate'); await until("document.getElementById('m-msg').textContent.includes('ย้ายเสร็จ')", 'mig', 30000); await js("App.setView('proc');1");
     K.st.offline = true;
     R['หน้าแรก 400 งาน (เครื่องเป็นหลัก)'] = await settle(); const mu = process.memoryUsage(); R._main = { rss: mu.rss >> 20, heap: mu.heapUsed >> 20, ext: mu.external >> 20, ab: mu.arrayBuffers >> 20 };
     const ids = await js("[...document.querySelectorAll('#proc-list tr.p-card')].slice(0,15).map(r=>r.dataset.id)");

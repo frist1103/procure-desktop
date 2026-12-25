@@ -46,6 +46,7 @@ app.whenReady().then(async () => {
     ok(true, 'รหัสชั่วคราว → บังคับเปลี่ยนรหัส');
     await js("m=(i,v)=>document.getElementById(i).value=v; m('m-old','Temp12345'); m('m-new','NewPass9999'); m('m-new2','NewPass9999'); document.getElementById('f-must').requestSubmit();");
     await until("!document.getElementById('v-main').classList.contains('hidden') && document.querySelectorAll('#proc-list .p-card').length===2", 'รายการงาน (หน้าเว็บ)');
+    ok(await js("document.querySelectorAll('.ap').length>=8"), 'หน้าแรกเป็นไอคอนเครื่องมือ'); await js("App.setView('proc');1");
     ok(true, 'เปลี่ยนรหัสแล้ว ดึงข้อมูล และหน้างานจัดซื้อของเว็บแสดงรายการ 2 งาน');
     await js("document.querySelector('#proc-list .p-card[data-id=\"PR00001\"]').click()");
     await until("!!document.getElementById('ed-steps')", 'เปิดงานในฟอร์ม 5 ขั้น');
@@ -189,11 +190,11 @@ app.whenReady().then(async () => {
     await click('#ed-steps [data-step="3"]'); await wait(200);
     ok((await roles()).length === 1, 'เปิดใหม่ยังเป็นคนเดียว');
     // 0.9.0 กิจกรรมจากแผนงาน: เมนูโครงการ, งานเดิมที่ไม่ผูกกิจกรรม/พิมพ์ชื่อโครงการเอง, เลือกกิจกรรมแล้วเติมข้อมูล+งบคงเหลือ
-    await click('#main-nav [data-view="plan"]');
+    await js("App.setView('reg');RegUI.go('plan');1");
     await until("!document.getElementById('page-plan').hidden && !!document.getElementById('page-plan').textContent.trim() && !document.querySelector('#page-plan .loading')", 'หน้าโครงการ');
     ok(await js("document.getElementById('page-proc').hidden && !document.querySelector('#page-plan .banner.bad')"), 'เมนู "โครงการ" เปิดหน้านำเข้ากิจกรรมได้');
     await shot('plan-page');
-    await click('#main-nav [data-view="proc"]');
+    await js("Tools.open('proc');1");
     await until("!document.getElementById('page-proc').hidden && document.getElementById('page-plan').hidden", 'กลับหน้างานจัดซื้อ');
     ok(true, 'กลับมาหน้างานจัดซื้อได้ งานเดิมยังเปิดอยู่');
     await click('.p-card[data-id="PR00002"]'); await until("document.getElementById('ed-h').textContent.includes('PR00002')", 'เปิดงาน PR00002');
@@ -218,14 +219,14 @@ app.whenReady().then(async () => {
     for (let i = 0; i < 50 && m.st.procs.PR00002.proc.project_id !== 'TEST-A1'; i++) await wait(100);
     ok(m.st.procs.PR00002.proc.project_id === 'TEST-A1' && m.st.procs.PR00002.proc.activity_name === 'กิจกรรมสมมุติซื้อของ', 'บันทึกงานที่ผูกกิจกรรมถึงเซิร์ฟเวอร์');
     // 0.10 ฐานยี่ห้อ: เมนูยี่ห้อและราคา / ของที่ต้องการ, ราคาอ้างอิงในรายการพัสดุของงาน
-    await click('#main-nav [data-view="brand"]');
+    await js("App.setView('reg');RegUI.go('brand');1");
     await until("!document.getElementById('page-brand').hidden && document.getElementById('page-brand').textContent.includes('ยี่ห้อสมมุติเอ')", 'หน้ายี่ห้อและราคา');
     ok(await js("!document.querySelector('#page-brand .banner.bad')"), 'เมนู "ยี่ห้อและราคา" แสดงยี่ห้อในฐาน');
     await shot('brand-page');
-    await click('#main-nav [data-view="wish"]');
+    await js("Tools.open('wish');1");
     await until("!document.getElementById('page-wish').hidden && !!document.getElementById('page-wish').textContent.trim() && !document.querySelector('#page-wish .loading')", 'หน้าของที่ต้องการ');
     ok(await js("!document.querySelector('#page-wish .banner.bad')"), 'เมนู "ของที่ต้องการ" เปิดได้');
-    await click('#main-nav [data-view="proc"]');
+    await js("Tools.open('proc');1");
     await until("!document.getElementById('page-proc').hidden", 'กลับงานจัดซื้อ');
     await click('.p-card[data-id="PR00001"]'); await until("document.querySelector('.p-card.on') && document.querySelector('.p-card.on').dataset.id==='PR00001'", 'เปิด PR00001');
     let seenRef = false;
@@ -236,12 +237,12 @@ app.whenReady().then(async () => {
     ok(seenRef, 'รายการพัสดุของงานแสดงราคาอ้างอิงจากฐานยี่ห้อ');
     await shot('brand-in-job');
     // รุ่น 0.11: ข้อมูลในเครื่อง (หน้าตั้งค่า) ผู้ไม่ใช่ผู้ดูแลไม่เห็นปุ่มย้าย, ผู้ดูแลย้ายแล้วเห็นผลเทียบ
-    await click('#btn-settings');
+    await js("App.settings('local');1");
     await until("document.getElementById('m-status').textContent.includes('สำเนาสำรอง')", 'ส่วนข้อมูลในเครื่อง');
     ok(await js("document.getElementById('m-migrate').classList.contains('hidden') && document.getElementById('m-status').textContent.includes('ยังไม่ได้ย้าย')"), 'ข้อมูลในเครื่อง: ยังไม่ย้าย และบัญชีเจ้าหน้าที่ไม่เห็นปุ่มย้าย');
     m.st.users.officer1.roles.push('admin');
-    await click('#s-cancel'); await js("document.getElementById('btn-sync').click()"); await wait(800);
-    await click('#btn-settings');
+    await js("App.setView('proc');1"); await js("document.getElementById('btn-sync').click()"); await wait(800);
+    await js("App.settings('local');1");
     await until("!document.getElementById('m-migrate').classList.contains('hidden')", 'ปุ่มย้ายของผู้ดูแล');
     await js('window.confirm = () => true; 1');
     await click('#m-migrate');
@@ -252,7 +253,7 @@ app.whenReady().then(async () => {
     await until("document.getElementById('m-msg').textContent === 'สำรองแล้ว'", 'สำรองทันที');
     ok(true, 'กดสำรองทันทีได้');
     m.st.users.officer1.roles = m.st.users.officer1.roles.filter((r) => r !== 'admin');
-    await click('#s-cancel'); await wait(300);
+    await js("App.setView('proc');1"); await wait(300);
     // อัปเดต: ดาวน์โหลดเบื้องหลัง → เด้งถาม → ไว้ทีหลัง = แถบ "ติดตั้งตอนปิดโปรแกรม"
     win.webContents.send('update', { status: 'downloading', version: '9.9.9', percent: 40, current: '0.6.2' });
     await until("document.getElementById('upd-msg').textContent.includes('เบื้องหลัง')", 'แถบดาวน์โหลดเบื้องหลัง');

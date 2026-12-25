@@ -18,7 +18,7 @@ app.whenReady().then(async () => {
     await js("document.getElementById('l-user').value='officer1';document.getElementById('l-pass').value='NewPass9999';document.getElementById('f-login').requestSubmit()");
     await until("document.querySelectorAll('#proc-list tr.p-card').length>=5", 'หน้าแรก'); await wait(300);
     await js('window.confirm=()=>true;1');
-    await click('#btn-settings'); await js("document.getElementById('adm').open=true;1");
+    await click('#btn-settings'); await js("App.settings('local');1");
     await until("!document.getElementById('m-migrate').classList.contains('hidden')", 'ปุ่มย้าย');
     if (PHASE === 'B') {
       await click('#m-migrate'); await until("/ย้ายไม่สำเร็จ|ย้ายเสร็จ/.test(document.getElementById('m-msg').textContent)", 'ผลย้าย', 20000);
@@ -29,7 +29,7 @@ app.whenReady().then(async () => {
       for (let i = 0; i < 200 && !require('fs').existsSync(process.env.HO_FLAG); i++) await wait(100);
       await js("document.getElementById('m-msg').textContent='';1"); await click('#m-migrate');
       await until("document.getElementById('m-msg').textContent.includes('ย้ายเสร็จ')", 'ย้ายเสร็จที่เครื่องใหม่', 20000); await shot('migrated-new');
-      ok((await S()).mode === 'local', 'เครื่องใหม่เป็นเครื่องหลัก'); ok(/คัดลอกโฟลเดอร์เอกสาร/.test(await T('#m-msg')), 'บอกเรื่องไฟล์ Word/PDF ของเครื่องเดิม');
+      ok((await S()).mode === 'local', 'เครื่องใหม่เป็นเครื่องหลัก'); ok(/ย้ายด้วยแฟลชไดรฟ์/.test(await T('#m-msg')), 'บอกเรื่องไฟล์ Word/PDF ของเครื่องเดิม');
       ok(!K.errs.length, 'ไม่มีข้อผิดพลาดในหน้าจอ ' + K.errs.join(' | '));
     } else {
       await click('#m-migrate'); await until("document.getElementById('m-msg').textContent.includes('ย้ายเสร็จ')", 'ย้ายเสร็จ', 20000);
@@ -38,7 +38,7 @@ app.whenReady().then(async () => {
       const child = spawn(process.execPath, process.argv.slice(1), { env: Object.assign({}, process.env, { HO_PHASE: 'B', HO_URL: K.url, HO_FLAG: flag }) });
       let out = ''; child.stdout.on('data', (d) => { out += d; }); const done = new Promise((r) => child.on('exit', r));
       for (let i = 0; i < 400 && !out.includes('READY'); i++) await wait(100);
-      await click('#btn-settings'); await click('#btn-settings'); await js("document.getElementById('adm').open=true;1"); await wait(400);
+      await click('#btn-settings'); await js("App.settings('local');1"); await wait(400);
       ok(await js("!document.getElementById('m-hand-box').hidden"), 'ผู้ดูแลเห็นปุ่มส่งต่อเครื่องหลัก'); await shot('hand-button');
       await click('#m-hand'); await until("!document.getElementById('v-login').classList.contains('hidden')", 'กลับหน้าเข้าสู่ระบบหลังส่งต่อ', 20000);
       ok(/ส่งต่อเครื่องหลักแล้ว/.test(await T('#l-notice')), 'หน้าเข้าสู่ระบบบอกว่าส่งต่อแล้ว'); await shot('handed');

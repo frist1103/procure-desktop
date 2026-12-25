@@ -43,7 +43,7 @@
   function facts(a) { return '<dl class="lk-f">' + a.filter(function (x) { return x && nz(x[1]); }).map(function (x) { return '<div><dt>' + x[0] + '</dt><dd>' + x[1] + '</dd></div>'; }).join('') + '</dl>'; }
   function head(kind, title, btns) {
     var on = A.pinned && A.pinned(CUR);
-    return '<div class="lk-k">' + kind + '</div><div class="p-head"><h2>' + esc(title) + '</h2><span class="sp"></span>' + (btns || '') + '<button type="button" class="btn small" data-l="pin" aria-pressed="' + !!on + '">' + (on ? 'เลิกปักหมุด' : 'ปักหมุดในทางลัด') + '</button></div>';
+    return '<div class="lk-k">' + kind + '</div><div class="p-head"><h2>' + esc(title) + '</h2><span class="sp"></span>' + (btns || '') + '<button type="button" class="btn small" data-l="pin" aria-pressed="' + !!on + '">' + (on ? 'เลิกปักหมุด' : 'ปักหมุดในหน้าแรก') + '</button></div>';
   }
   function more(n) { return n > SHOWN ? '<button type="button" class="btn small" data-l="more">แสดงเพิ่มอีก ' + Math.min(MAX, n - SHOWN) + ' รายการ</button>' : ''; }
   function jobTable(a, col) {
@@ -101,7 +101,7 @@
   /** แสดงหน้าข้อมูล: ของเดิมอยู่จนกว่าหน้าใหม่พร้อม · top = ตำแหน่งที่เลื่อนไว้ (กลับจากปุ่มย้อนกลับ) */
   function show(key, top) {
     if (key && key !== CUR) { CUR = key; SHOWN = MAX; $('page-info').innerHTML = ''; }
-    if (!CUR) return Promise.resolve();
+    if (!CUR) return Promise.resolve(); A.crumb();
     var my = ++BUSY, i = CUR.indexOf(':'), root = $('page-info'), f = PAGE[CUR.slice(0, i)]; if (!f) return Promise.resolve();
     var put = function (h) { if (my !== BUSY) return; if (root.__h !== h || !root.innerHTML) { var t = root.scrollTop; root.__h = h; root.innerHTML = '<div class="pg-in">' + h + '</div>'; root.scrollTop = t; } if (top !== undefined) root.scrollTop = top; };
     return Promise.resolve(f(CUR.slice(i + 1))).then(put).catch(function (e) { put('<div class="banner bad">' + esc(e.message) + '</div>'); });
@@ -113,5 +113,5 @@
     else if (l === 'vedit') U().vendorForm(vendor(id), function () { show(); });
     else if (l === 'iedit') window.ItemUI.edit(id).then(function (r) { if (r) show(); }).catch(function (x) { A.toast(x.message, true); });
   });
-  window.LinkUI = { show: show, go: go, cur: function () { return CUR; }, itemKey: itemKey, name: name, reset: function () { CUR = ''; $('page-info').innerHTML = ''; } };
+  window.LinkUI = { show: show, go: go, crumbs: function () { var k = CUR.slice(0, CUR.indexOf(':')), t = { vendor: 'ร้านค้า', item: 'พัสดุ', plan: 'กิจกรรมของแผนงาน' }[k], x = name(CUR); return t ? [{ t: t, go: function () { A.setView('reg'); window.RegUI.go(k); } }, { t: x ? x.n : '' }] : []; }, cur: function () { return CUR; }, itemKey: itemKey, name: name, reset: function () { CUR = ''; $('page-info').innerHTML = ''; } };
 })();

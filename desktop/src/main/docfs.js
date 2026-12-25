@@ -28,9 +28,17 @@ function clipFiles(files) {
     { env: Object.assign({}, process.env, { PROCURE_CLIP: files.join('|') }), timeout: 20000, windowsHide: true }, (e) => (e ? no(err('CLIP', 'คัดลอกไฟล์ไม่สำเร็จ ลองเปิดใน File Explorer แล้วคัดลอกจากที่นั่น')) : ok())));
 }
 
+/** พิมพ์ด้วยโปรแกรมที่ Windows ตั้งไว้สำหรับไฟล์ชนิดนั้น (เหมือนคลิกขวา > พิมพ์ ใน File Explorer) */
+function printFiles(files) {
+  if (process.platform !== 'win32') return Promise.reject(err('NOT_WIN', 'พิมพ์ได้เฉพาะบน Windows'));
+  const ps = "$ErrorActionPreference='Stop'; foreach ($f in ($env:PROCURE_CLIP -split '\\|')) { Start-Process -FilePath $f -Verb Print -WindowStyle Minimized; Start-Sleep -Milliseconds 800 }";
+  return new Promise((ok, no) => execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(ps, 'utf16le').toString('base64')],
+    { env: Object.assign({}, process.env, { PROCURE_CLIP: files.join('|') }), timeout: 60000, windowsHide: true }, (e) => (e ? no(err('PRINT', 'พิมพ์จากโปรแกรมไม่ได้')) : ok())));
+}
+
 class DocFs {
   /** opt: { open(p)→'' หรือข้อความผิดพลาด, reveal(p), clip(files)→Promise, openable: RegExp } */
-  constructor(client, opt) { this.c = client; this.o = Object.assign({ clip: clipFiles }, opt); this.ix = null; }
+  constructor(client, opt) { this.c = client; this.o = Object.assign({ clip: clipFiles, print: printFiles }, opt); this.ix = null; }
 
   root() { const r = this.c.docs.root(); if (!r) throw err('NO_ROOT', 'ยังไม่ได้กำหนดโฟลเดอร์จัดเก็บเอกสาร'); return path.resolve(r); }
   /** ที่อยู่ในโฟลเดอร์เอกสารเท่านั้น (รวมทางลัดที่ชี้ออกนอกโฟลเดอร์) */
@@ -46,7 +54,7 @@ class DocFs {
 
   call(op, a) {
     a = a || {};
-    const fn = { list: () => this.list(a.rel), go: () => this.go(a.text, a.from), search: () => this.search(a), recent: () => this.recent(Math.min(20, Number(a.n) || 6)), open: () => this.open(a.rel), reveal: () => this.reveal(a.rel), copy: () => this.copy(a.rels || []), dirty: () => { this.ix = null; return true; } }[op];
+    const fn = { list: () => this.list(a.rel), go: () => this.go(a.text, a.from), search: () => this.search(a), recent: () => this.recent(Math.min(20, Number(a.n) || 6)), open: () => this.open(a.rel), reveal: () => this.reveal(a.rel), copy: () => this.copy(a.rels || []), export: () => this.export(a.rels), print: () => this.print(a.rels), pdf: () => this.pdf(a.rel), dirty: () => { this.ix = null; return true; } }[op];
     if (!fn) throw err('UNKNOWN_ACTION', 'ไม่รู้จักคำสั่ง ' + op);
     return fn();
   }
@@ -188,6 +196,30 @@ class DocFs {
     const files = []; for (const r of rels.slice(0, 100)) files.push(await this.abs(r));
     if (!files.length) throw err('NOTHING', 'ยังไม่ได้เลือกไฟล์');
     await this.o.clip(files); return files.length;
+  }
+  /** ส่งออก: คัดลอกไฟล์หรือโฟลเดอร์ไปไว้ในที่ที่เลือก ชื่อซ้ำเติมเลขต่อท้าย · คืน 0 ถ้ากดยกเลิก */
+  async export(rels) {
+    const src = []; for (const r of (rels || []).slice(0, 200)) src.push(await this.abs(r)); if (!src.length) throw err('NOTHING', 'ยังไม่ได้เลือกไฟล์');
+    const to = await this.o.pickDir('เลือกที่เก็บ'); if (!to) return 0;
+    let first = '';
+    for (const f of src) {
+      const x = path.extname(f), b = path.basename(f, x); let t = path.join(to, path.basename(f)); for (let i = 2; fs.existsSync(t); i++) t = path.join(to, b + ' (' + i + ')' + x);
+      if ((t + path.sep).startsWith(f + path.sep)) throw err('SAME', 'เลือกที่เก็บที่อยู่นอกโฟลเดอร์นี้');
+      try { await P.cp(f, t, { recursive: true, filter: (p) => !HIDE(path.basename(p)) }); } catch (e) { throw err('COPY', /ENOSPC/.test(e.code) ? 'พื้นที่ในไดรฟ์ปลายทางไม่พอ' : 'คัดลอก “' + path.basename(f) + '” ไม่สำเร็จ ตรวจว่าเขียนลงที่นั่นได้'); }
+      first = first || t;
+    }
+    this.o.reveal(first); return src.length;
+  }
+  async print(rels) {
+    const files = []; for (const r of (rels || []).slice(0, 20)) { const p = await this.abs(r); if ((await P.stat(p)).isFile() && this.o.openable.test(p)) files.push(p); }
+    if (!files.length) throw err('NOTHING', 'ยังไม่ได้เลือกไฟล์ที่พิมพ์ได้');
+    try { await this.o.print(files); return files.length; } catch (e) { if (e.code !== 'PRINT') throw e; await this.o.open(files[0]); throw err('PRINT', 'สั่งพิมพ์จากโปรแกรมไม่ได้ จึงเปิดไฟล์ให้แล้ว กด Ctrl+P ในหน้าต่างนั้นเพื่อพิมพ์'); }
+  }
+  /** เปิดเป็น PDF: มีฉบับ PDF ที่ใหม่พอแล้วเปิดเลย ไม่มีก็ให้ Word แปลงให้ เก็บไว้ข้างไฟล์เดิม */
+  async pdf(rel) {
+    const src = await this.abs(rel), dst = src.replace(/\.docx?$/i, '.pdf'), s = await P.stat(src), t = await P.stat(dst).catch(() => null); let made = false;
+    if (!t || t.mtimeMs < s.mtimeMs - 2000) { const r = await this.c.docs.pdf.convert([{ src, dst }]); if (!r.ok) throw err('PDF', r.noWord ? 'เปิดเป็น PDF ไม่ได้ เพราะไม่พบ Microsoft Word ในเครื่องนี้' : 'แปลงเป็น PDF ไม่สำเร็จ หากเปิดไฟล์นี้ค้างอยู่ ปิดก่อนแล้วลองใหม่'); made = true; }
+    const e = await this.o.open(dst); if (e) throw err('OPEN', 'เปิดไฟล์ PDF ไม่ได้'); return { made };
   }
 }
 

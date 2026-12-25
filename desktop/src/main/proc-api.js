@@ -63,6 +63,7 @@ class ProcApi {
     if (brand) return this.brand(brand, args || []);
     const item = { apiItemAll: 'all', apiItemSave: 'save', apiItemActive: 'active' }[name];
     if (item) return this.item(item, args || []);
+    if (name === 'apiStock') return this.stock((args || [])[0], (args || []).slice(1));
     if (!fn) throw new GatewayError('NOT_YET', 'โปรแกรมยังไม่รองรับคำสั่ง ' + name);
     return fn.apply(this, args || []);
   }
@@ -121,6 +122,19 @@ class ProcApi {
     const r = await go();
     this.c.backupAfterSave('save');
     await this.c.sync();
+    return r;
+  }
+
+  /** บัญชีวัสดุและทะเบียนครุภัณฑ์: ทำในเครื่องทั้งหมด ไม่ใช้อินเทอร์เน็ต · บันทึกแล้วสำรอง และดึงงานใหม่ (เลข ร./จ. ลงในงาน) */
+  async stock(op, args) {
+    if (!this.local()) throw new GatewayError('NOT_YET', 'บัญชีวัสดุใช้ได้เมื่อย้ายข้อมูลลงเครื่องแล้ว (ตั้งค่า > ข้อมูลในเครื่อง)');
+    const def = require('./local/local-gateway').STOCK_OPS[op], w = !!(def && def[1]);
+    if (w) { const ro = this.c._readOnlyErr && this.c._readOnlyErr(); if (ro) throw ro; }
+    const go = async () => (await this.gw.call('stock', { op, args })).data;
+    if (!w) return go();
+    const r = await go();
+    this.c.backupAfterSave(['post_job', 'void', 'asset_import', 'opening', 'history', 'history_undo'].indexOf(op) >= 0 ? 'stock' : 'save');
+    if (['post_job', 'void', 'history'].indexOf(op) >= 0) await this.c.sync();
     return r;
   }
 

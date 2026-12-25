@@ -8,6 +8,8 @@ const { Client } = require('./client');
 const { setupUpdater } = require('./updater');
 const { DocFs } = require('./docfs');
 const { GatewayError } = require('./gateway');
+const { Attach, Notes, Pack, reportData } = require('./extras');
+const { xlsx } = require('./dbadmin');
 
 let win = null;
 let client = null;
@@ -82,13 +84,32 @@ function boot(opt) {
     if (err) throw new Error('เปิดโฟลเดอร์ไม่ได้: ' + err);
     return require('url').pathToFileURL(d).href;
   });
-  const dfs = new DocFs(client, { open: (p) => openPath(p), reveal: opt.reveal || ((p) => shell.showItemInFolder(p)), openable: OPENABLE, ...(opt.clip ? { clip: opt.clip } : {}) });
+  const pickDir = opt.pickDir || (async (title, at) => { const r = await dialog.showOpenDialog(win, { title, defaultPath: at || app.getPath('desktop'), properties: ['openDirectory', 'createDirectory'] }); return r.canceled ? '' : r.filePaths[0] || ''; });
+  const pickFiles = opt.pickFiles || (async (title) => { const r = await dialog.showOpenDialog(win, { title, properties: ['openFile', 'multiSelections'] }); return r.canceled ? [] : r.filePaths; });
+  const reveal = opt.reveal || ((p) => shell.showItemInFolder(p)), save = async (name, buf) => { const f = path.join(opt.downloads || app.getPath('downloads'), name); await fs.promises.writeFile(f, buf); reveal(f); return f; };
+  // แฟ้มแนบ สมุดบันทึก สำเนาลงแฟลชไดรฟ์ และข้อมูลของรายงาน (src/main/extras.js)
+  const notes = new Notes(client), att = new Attach(client, { pickFiles, tell }), pack = new Pack(client, notes);
+  const daily = () => pack.auto().then((t) => { if (t) tell(t); }).catch((e) => tell('ทำสำเนาประจำวันไม่สำเร็จ: ' + e.message)), dailyT = [setTimeout(daily, 120e3), setInterval(daily, 15 * 60e3)]; dailyT.forEach((t) => t.unref && t.unref());
+  handle('attach', (op, a) => att.call(op, a || {}));
+  handle('notes', (op, a) => notes.call(op, a || {}));
+  handle('pack', async (op) => { const ro = client._readOnlyErr(); if (ro && op === 'in') throw ro; const d = await pickDir(op === 'in' ? 'เลือกไดรฟ์หรือโฟลเดอร์ที่มีสำเนา' : 'เลือกแฟลชไดรฟ์หรือโฟลเดอร์ที่จะเก็บสำเนา', op === 'in' ? '' : (client.settings.packLast || {}).to); return d ? pack[op === 'in' ? 'into' : 'out'](d) : null; });
+  handle('report', async (op, a) => {
+    if (op === 'data') return reportData(client);
+    const day = new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10).split('-'), name = String(a.name).replace(/[\\/:*?"<>|]/g, ' ').slice(0, 80) + ' ' + day[2] + '-' + day[1] + '-' + (Number(day[0]) + 543) + '.xlsx';
+    await save(name, await xlsx(a.sheets)).catch((e) => { throw Object.assign(new Error(/EBUSY|EPERM|EACCES/.test(e.code) ? 'เขียนไฟล์ไม่ได้ ปิดไฟล์ชื่อเดียวกันใน Excel ก่อนแล้วลองใหม่' : e.message), { code: 'WRITE' }); }); return { name };
+  });
+  // เมนูคลิกขวาในช่องพิมพ์: ให้หน้าต่างโปรแกรมทำเหมือนกดแป้น จึงเลิกทำได้ตามปกติ
+  handle('edit', (op) => { if (!['cut', 'copy', 'paste', 'undo', 'redo', 'selectAll'].includes(op)) return false; if (win && !win.isDestroyed()) win.webContents[op](); return true; });
+  handle('canPaste', async () => !!(await clipboard.readText()));
+  handle('setDisplayName', (n) => client.setDisplayName(n));
+  const dfs = new DocFs(client, { open: (p) => openPath(p), reveal: opt.reveal || ((p) => shell.showItemInFolder(p)), openable: OPENABLE, pickDir, ...(opt.clip ? { clip: opt.clip } : {}), ...(opt.print ? { print: opt.print } : {}) });
+  handle('register', (o) => require('./register-files').save(client, o || {}, (p) => openPath(p))); // พิมพ์และส่งออกบัญชีวัสดุ
   handle('docFs', (op, a) => dfs.call(op, a));
   // หน้าฐานข้อมูล (ผู้ดูแลระบบ): ส่งออก = เขียนไฟล์ลงโฟลเดอร์ดาวน์โหลดแล้วชี้ให้เห็น
   handle('db', async (op, a) => {
     if (!client.isLocal()) throw new GatewayError('NOT_LOCAL', 'หน้าฐานข้อมูลใช้ได้เมื่อเครื่องนี้เป็นเครื่องหลัก (ตั้งค่า > ข้อมูลในเครื่อง)');
     const r = (await client._gateway().call('db', { op, args: [a || {}] })).data;
-    if (op === 'xlsx') { const dir = opt.downloads || app.getPath('downloads'), f = path.join(dir, r.name); await require('fs').promises.writeFile(f, r.buf); (opt.reveal || ((p) => shell.showItemInFolder(p)))(f); return { name: r.name, rows: r.rows }; }
+    if (op === 'xlsx') { await save(r.name, r.buf); return { name: r.name, rows: r.rows }; }
     if (op === 'edit' || op === 'undo') await client.sync().catch(() => null);
     return r;
   });

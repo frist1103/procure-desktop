@@ -56,79 +56,127 @@ A.refresh = () => loadRef().catch(() => {}); // หลังนำเข้า�
 // ---------- สลับหน้า: หน้าที่ออกไปยังอยู่ครบ (ที่เลื่อนไว้ ที่พิมพ์ค้างไว้) กลับมาเห็นทันที ----------
 /** หน้าเอกสาร: มุมมองและโฟลเดอร์ที่ปักหมุดไว้ จำไว้ในเครื่องนี้ */
 window.__docPrefs = (p) => { if (!p) return S.settings.docPrefs || {}; S.settings.docPrefs = Object.assign({}, S.settings.docPrefs, p); run('saveSettings', { docPrefs: S.settings.docPrefs }).catch(() => {}); return S.settings.docPrefs; };
-let view = 'proc'; const PAGES = ['proc', 'doc', 'wish', 'reg', 'info', 'quick', 'db'];
-// ปุ่มย้อนกลับของทั้งโปรแกรม: จำหน้า แท็บ งาน และที่เลื่อนไว้ ก่อนไปหน้าใหม่ทุกครั้ง
-const BACK = []; let restoring = false; let marked = false;
-const boxOf = (v, s) => $(v === 'proc' ? 'proc-list' : v === 'reg' ? 'page-' + s : 'page-' + v);
-const place = () => { const v = settingsOpen ? 'set' : view, s = v === 'proc' ? window.ProcUI.place() : v === 'reg' ? window.RegUI.tab() : v === 'info' ? window.LinkUI.cur() : '', el = v === 'set' || (v === 'proc' && s !== 'home') ? null : boxOf(v, s); return { k: v + '|' + s, v, s, top: el ? el.scrollTop : 0 }; };
+let view = 'home'; let setSec = 'doc';
+/** ค่าที่จำไว้ในเครื่องนี้ (การพับเมนู มุมมอง): A.pref(ชื่อ) อ่าน · A.pref(ชื่อ, ค่า) บันทึก */
+A.pref = (k, v) => { if (v === undefined) return (S.settings || {})[k]; S.settings[k] = v; run('saveSettings', { [k]: v }).catch(() => {}); return v; };
+// ---------- ปุ่มย้อนกลับและไปข้างหน้าของทั้งโปรแกรม: จำหน้า ส่วนของหน้า และที่เลื่อนไว้ ก่อนไปที่ใหม่ทุกครั้ง ----------
+const Tools = window.Tools, BACK = []; let FWD = []; let restoring = false; let marked = false;
+const defOf = (v) => (v === 'home' ? { page: { show: () => window.HomeUI.show() } } : Tools.get(v) || Tools.extra[v] || {}), pageOf = (v) => defOf(v).page || {};
+const boxOf = (v, s) => { const g = pageOf(v); return g.box ? g.box(s) : $('page-' + v); };
+const place = () => {
+  if (settingsOpen) return { k: 'set|' + setSec, v: 'set', s: setSec, top: 0 };
+  const g = pageOf(view), s = g.place ? g.place() : '', el = boxOf(view, s); return { k: view + '|' + s, v: view, s, top: el ? el.scrollTop : 0, x: g.keep ? g.keep() : null };
+};
+const push = (a, p) => { if (a.length && a[a.length - 1].k === p.k) a.pop(); a.push(p); if (a.length > 60) a.shift(); };
 A.mark = () => {
   if (restoring || marked || S.screen !== 'main' || !procShown) return;
   marked = true; setTimeout(() => { marked = false; drawBack(); }, 0); // ไปหน้าเดียวกันหลายจังหวะในคำสั่งเดียว นับครั้งเดียว
-  const p = place(); if (BACK.length && BACK[BACK.length - 1].k === p.k) BACK.pop();
-  BACK.push(p); if (BACK.length > 60) BACK.shift();
+  push(BACK, place()); FWD = [];
 };
-function drawBack() { const b = $('nav-back'); b.classList.toggle('hidden', S.screen !== 'main'); b.disabled = S.screen !== 'main' || !BACK.length || (BACK.length === 1 && BACK[0].k === place().k); }
-async function goBack() {
-  if (S.screen !== 'main') return; const now = place().k; let p = null;
-  while (BACK.length && (!p || p.k === now)) p = BACK.pop();
-  if (!p || p.k === now) return drawBack();
-  restoring = true;
+const can = (a) => a.length > 1 || (a.length === 1 && a[0].k !== place().k);
+function drawBack() { const on = S.screen === 'main'; ['nav-back', 'nav-fwd'].forEach((x) => $(x).classList.toggle('hidden', !on)); $('nav-back').disabled = !on || !can(BACK); $('nav-fwd').disabled = !on || !can(FWD); drawAddr(); }
+async function travel(from, to) {
+  if (S.screen !== 'main') return; const here = place(); let p = null;
+  if (from === BACK && !settingsOpen && pageOf(view).back && pageOf(view).back()) return drawBack(); // หน้าเอกสารกำลังแสดงผลค้นหา: กลับไปที่โฟลเดอร์ก่อน
+  while (from.length && (!p || p.k === here.k)) p = from.pop();
+  if (!p || p.k === here.k) return drawBack();
+  push(to, here); restoring = true;
   try {
-    if (p.v === 'set') openSettings();
+    if (p.v === 'set') openSettings(p.s);
     else {
-      if (p.v === 'reg') window.RegUI.go(p.s);
-      setView(p.v, p.v === 'info' ? { key: p.s, top: p.top } : undefined);
-      const w = p.v === 'proc' ? window.ProcUI.goPlace(p.s) : null; restoring = false; await w;
-      if (p.v !== 'info' && !(p.v === 'proc' && p.s !== 'home') && view === p.v) { const el = boxOf(p.v, p.s); if (el && el.scrollTop !== p.top) el.scrollTop = p.top; }
+      const g = pageOf(p.v);
+      if (p.v === 'info') setView('info', { key: p.s, top: p.top });
+      else {
+        setView(p.v); const w = g.go ? g.go(p.s, p) : null; restoring = false; await w;
+        if (view === p.v && !settingsOpen) { const el = boxOf(p.v, p.s); if (el && el.scrollTop !== p.top) el.scrollTop = p.top; }
+      }
     }
   } finally { restoring = false; drawBack(); }
 }
-$('nav-back').onclick = goBack;
-document.addEventListener('mouseup', (e) => { if (e.button === 3) { e.preventDefault(); const d = $('dx-back'); if (view === 'doc' && !settingsOpen && d && !d.disabled) d.click(); else goBack(); } });
+const goBack = () => travel(BACK, FWD), goFwd = () => travel(FWD, BACK);
+$('nav-back').onclick = goBack; $('nav-fwd').onclick = goFwd; A.back = goBack; A.canBack = () => can(BACK);
+document.addEventListener('mouseup', (e) => { if (e.button === 3) { e.preventDefault(); goBack(); } else if (e.button === 4) { e.preventDefault(); goFwd(); } });
 A.goInfo = (key) => { const same = view === 'info' && !settingsOpen && window.LinkUI.cur() === key; if (!same) A.mark(); restoring = true; try { setView('info', { key }); } finally { restoring = false; } };
-/** ปักหมุดในหน้าทางลัด: จำไว้ในเครื่องนี้ */
+/** ปักหมุดในหน้าแรก: จำไว้ในเครื่องนี้ */
 A.pins = () => S.settings.quickPins || [];
 A.pinned = (k) => A.pins().some((p) => p.k === k);
-A.pin = (k, n) => { const nm = window.LinkUI.name(k) || { n: n || k }; S.settings.quickPins = A.pinned(k) ? A.pins().filter((p) => p.k !== k) : A.pins().concat({ k, n: nm.n }).slice(-30); run('saveSettings', { quickPins: S.settings.quickPins }).catch(() => {}); return A.pinned(k); };
+A.pin = (k, n) => { const nm = window.LinkUI.name(k) || { n: n || k }; A.pref('quickPins', A.pinned(k) ? A.pins().filter((p) => p.k !== k) : A.pins().concat({ k, n: nm.n }).slice(-30)); return A.pinned(k); };
 function setView(v, o) {
+  if (v === 'set') return openSettings();
+  if (v !== 'home' && !$('page-' + v)) return;
   if (v !== view || settingsOpen) A.mark();
-  const moved = v !== view || settingsOpen; view = v; settingsOpen = false; layout(); if (moved) { const p = $('page-' + v); window.FX.enter(v === 'proc' || v === 'doc' ? [...p.querySelectorAll('#ed-mid, #nw-r, .p-head, .dx-b')].find((x) => x.offsetParent) : p); } // ตารางยาวไม่ขยับทั้งแผ่น (กินแรม)
-  if (v === 'doc') window.DocUI.show(); else if (v === 'wish') window.BrandUI.show('wish'); else if (v === 'reg') window.RegUI.show(); else if (v === 'db') window.DbUI.show(); else if (v === 'info') window.LinkUI.show(o && o.key, o && o.top); else if (v === 'quick') window.QuickUI.show(); else if (procShown) window.ProcUI.refresh();
+  const moved = v !== view || settingsOpen; view = v; settingsOpen = false; layout(); if (moved) { const p = $('page-' + v); window.FX.enter(v === 'proc' || v === 'doc' || v === 'home' ? [...p.querySelectorAll('#ed-mid, #nw-r, .p-head, .dx-b, .hm-a')].find((x) => x.offsetParent) : p); } // ตารางยาวไม่ขยับทั้งแผ่น (กินแรม)
+  const g = pageOf(v); if (g.show && (v !== 'proc' || procShown)) g.show(o); drawAddr();
 }
+/** หน้าที่เปิดอยู่ (คู่มือใช้หาหัวข้อที่ตรงกัน) */
+A.viewNow = () => (settingsOpen ? 'set' : view === 'info' ? 'reg' : view);
+
+// ---------- แถบที่อยู่ ----------
+/** ช่วงของที่อยู่: หน้าแรก › เครื่องมือ › ส่วนของหน้า · ลูกศรหลังช่วงที่มีหน้าย่อย กดเลือกได้โดยไม่ต้องกลับหน้าแรก */
+function segs() {
+  const v = settingsOpen ? 'set' : view, t = Tools.get(v === 'info' ? 'reg' : v), g = pageOf(v), out = [{ t: 'หน้าแรก', home: 1, go: () => setView('home'), menu: () => Tools.list().map((x) => ({ t: x.name, html: Tools.icon(x.id, 'sm1'), key: x.key, on: undefined, dis: false, go: () => Tools.open(x.id) })) }];
+  if (v === 'home') return out;
+  if (t) out.push({ t: t.name, go: v === 'set' ? () => {} : v === 'info' ? () => setView('reg') : () => { if (g.front) g.front(); else if (view !== t.id || settingsOpen) setView(t.id); }, menu: v === 'set' ? setMenu : (v === 'info' ? pageOf('reg') : g).menu || (v === 'info' || v === 'reg' ? () => window.RegUI.menu() : null) });
+  else if (Tools.extra[v]) out.push({ t: Tools.extra[v].t(), go: () => {} });
+  const c = v === 'set' ? [{ t: SETS.find((x) => x[0] === setSec)[1] }] : g.crumbs ? g.crumbs() || [] : [];
+  return out.concat(c.filter((x) => x && x.t));
+}
+let SEG = [];
+function drawAddr() {
+  const on = S.screen === 'main'; $('addr').classList.toggle('hidden', !on); if (!on) return; SEG = segs();
+  const home = '<svg class="xl" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg>';
+  const h = SEG.map((x, i) => '<button type="button" class="sg1' + (x.home ? ' sgh' : '') + '" data-s="' + i + '"' + (i === SEG.length - 1 ? ' aria-current="page"' : '') + ' title="' + escLocal(x.t) + '">' + (x.home ? home + (SEG.length === 1 ? '<span>หน้าแรก</span>' : '') : '<span>' + escLocal(x.t) + '</span>') + '</button>' +
+    (x.menu ? '<button type="button" class="sgm" data-m="' + i + '" aria-haspopup="menu" title="' + (x.home ? 'เลือกเครื่องมือ' : 'เลือกหน้าย่อยของ' + escLocal(x.t)) + '" aria-label="' + (x.home ? 'เลือกเครื่องมือ' : 'เลือกหน้าย่อยของ' + escLocal(x.t)) + '"><svg class="xl" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>' : i < SEG.length - 1 ? '<i aria-hidden="true">›</i>' : '')).join('');
+  const n = $('addr-n'); if (n.__h !== h) { n.__h = h; n.innerHTML = h; n.scrollLeft = n.scrollWidth; }
+}
+A.crumb = () => { if (!restoring) drawAddr(); };
+$('addr-n').onclick = (e) => {
+  const m = e.target.closest('[data-m]'), b = e.target.closest('[data-s]');
+  if (m) { e.stopPropagation(); return A.pop(SEG[m.dataset.m].menu(), { el: m, keys: !e.detail }); }
+  if (b) { const x = SEG[b.dataset.s]; if (x.go) x.go(); }
+};
+function editAddr(on) {
+  const i = $('addr-i'), n = $('addr-n'); if (on === !i.hidden) return; n.hidden = on; i.hidden = !on;
+  if (on) { const g = settingsOpen ? {} : pageOf(view); i.value = g.path ? g.path() : SEG.slice(SEG.length > 1 ? 1 : 0).map((x) => x.t).join(' › '); i.focus(); i.select(); }
+}
+$('addr').onclick = (e) => { if (!e.target.closest('button') && $('addr-i').hidden) editAddr(true); };
+/** พิมพ์ที่อยู่: ชื่อเครื่องมือ เลขที่งาน (20/2570) หรือที่อยู่โฟลเดอร์ · อย่างอื่น = ค้นหาจากหน้าแรก */
+async function goAddr(t) {
+  t = t.trim(); if (!t || t === 'หน้าแรก') return setView('home');
+  const tool = Tools.list().find((x) => x.name === t.split(/\s*[›>]\s*/)[0]), no = t.match(/^(?:เลขที่\s*)?(\d{1,4})\s*\/\s*(\d{4})$/), path = /^([A-Za-z]:|\\\\|\/|file:)/i.test(t), docOn = view === 'doc' && !settingsOpen;
+  if (path || (docOn && !no && !(tool && tool.name === t))) { if (!docOn) setView('doc'); return pageOf('doc').goText(t); }
+  if (no) { const j = window.ProcUI.jobs().find((x) => window.ProcUI.docNo(x) === Number(no[1]) + '/' + no[2]); if (!j) throw new Error('ไม่พบงานเลขที่ ' + Number(no[1]) + '/' + no[2]); return docOn ? window.DocUI.job(j.proc_id) : A.openJob(j.proc_id); }
+  if (tool) return Tools.open(tool.id);
+  setView('home'); window.HomeUI.find(t);
+}
+$('addr-i').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); const v = $('addr-i').value; Promise.resolve().then(() => goAddr(v)).then(() => editAddr(false)).catch((x) => { showErr(x.message); $('addr-i').select(); }); } else if (e.key === 'Escape') { e.stopPropagation(); editAddr(false); } };
+$('addr-i').onblur = () => editAddr(false);
+A.editAddr = () => editAddr(true);
+
 function layout() {
   const main = S.screen === 'main', scr = settingsOpen || S.screen === 'setup' ? 'setup' : S.screen === 'must_change' ? 'must' : S.screen;
   ['setup', 'login', 'must', 'main'].forEach((x) => $('v-' + x).classList.toggle('hidden', x !== scr));
   $('v-boot').hidden = true;
-  document.body.classList.toggle('in-main', main);
-  $('main-nav').classList.toggle('hidden', !main || !(S.user && (S.user.roles || []).some((r) => ['admin', 'officer', 'head', 'finance'].includes(r))));
-  const adm = !!(main && S.user && (S.user.roles || []).includes('admin')); $('main-nav').querySelector('[data-view=db]').hidden = !adm; if (view === 'db' && !adm) view = 'proc';
-  $('btn-settings').classList.toggle('hidden', !S.screen || S.screen === 'setup' || S.screen === 'must_change');
+  document.body.classList.toggle('in-main', main); $('brand').classList.toggle('hidden', main);
+  $('btn-me').classList.toggle('hidden', !main); $('btn-me').toggleAttribute('aria-current', view === 'me' && !settingsOpen);
+  if (main && view !== 'home' && !['info', 'me'].includes(view) && !Tools.can(view)) view = 'home';
+  $('btn-settings').classList.toggle('hidden', S.screen !== 'login');
   $('btn-settings').toggleAttribute('aria-current', settingsOpen);
-  PAGES.forEach((p) => { $('page-' + p).hidden = p !== view; });
-  document.querySelectorAll('#main-nav button').forEach((b) => { if (b.dataset.view === (view === 'info' ? 'reg' : view) && !settingsOpen) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
-  // ครั้งแรกที่ยังไม่มีลิงก์ หรือเปิดจากหน้าล็อกอิน: เห็นเฉพาะที่ใช้ได้
-  $('set-day').hidden = !main; $('adm-in').hidden = !main; $('adm-db').hidden = !main; $('adm-doc').hidden = !main;
-  drawBack(); $('stat').hidden = !main; if (!main) window.StatUI.close();
-  if (scr === 'setup' && !main) $('adm').open = true;
-  $('set-h').textContent = S.screen === 'setup' ? 'ตั้งค่าครั้งแรก' : 'ตั้งค่า';
+  document.querySelectorAll('#v-main > .page').forEach((p) => { p.hidden = p.id !== 'page-' + view; });
+  drawSet(); drawBack(); $('stat').hidden = !main; if (!main) window.StatUI.close();
+  $('set-h').textContent = S.screen === 'setup' ? 'ตั้งค่าครั้งแรก' : 'ตั้งค่า'; $('set-h').hidden = main;
 }
-// กดเมนูเดิมซ้ำขณะเปิดงานอยู่ = กลับหน้ารายการงาน
-$('main-nav').onclick = (e) => {
-  const b = e.target.closest('[data-view]'); if (!b) return;
-  if (b.dataset.view === 'proc' && view === 'proc' && !settingsOpen) return window.ProcUI.home();
-  setView(b.dataset.view);
-};
-function wishCount() { const n = window.BrandUI.waitingCount(); $('wish-n').textContent = n || ''; $('wish-n').hidden = !n; }
-window.BrandUI.onLoad(wishCount);
+window.BrandUI.onLoad(() => { if (view === 'home' && procShown) window.HomeUI.redraw(); });
+$('btn-me').onclick = () => { if (view === 'me' && !settingsOpen) return goBack(); setView('me'); };
 
 let refBusy = null;
 async function showProc() {
   if (refBusy) return refBusy;
   refBusy = (async () => {
     const have = await loadRef();
-    if (!have) { if (!procShown) $('page-proc').innerHTML = '<p class="muted first">กำลังเตรียมข้อมูลครั้งแรกในเครื่องนี้ ใช้เวลาสักครู่</p>'; return; }
-    if (procShown) return window.ProcUI.refresh();
-    procShown = true; $('page-proc').innerHTML = ''; await window.ProcUI.show(); window.BrandUI.load().catch(() => {});
+    if (!have) { if (!procShown) $('page-home').innerHTML = '<p class="muted first">กำลังเตรียมข้อมูลครั้งแรกในเครื่องนี้ ใช้เวลาสักครู่</p>'; return; }
+    if (procShown) { await window.ProcUI.refresh(); if (view === 'home') window.HomeUI.redraw(); return; }
+    procShown = true; $('page-proc').innerHTML = ''; await window.ProcUI.show(); if (view === 'home' && !settingsOpen) window.HomeUI.show(); drawBack(); window.BrandUI.load().catch(() => {});
   })().finally(() => { refBusy = null; });
   return refBusy;
 }
@@ -140,7 +188,7 @@ function render(s) {
   A.S.isLocal = local(); const ro = !!s.readOnly && s.screen === 'main'; if (A.S.readOnly !== ro) { A.S.readOnly = ro; if (procShown) window.ProcUI.relock(); }
   layout();
   $('envbar').classList.toggle('hidden', s.settings.env !== 'test'); window.FX.set(s.settings.fx !== false);
-  $('who').textContent = s.user ? (s.user.display_name || s.user.username) : '';
+  drawUser();
   $('warn').textContent = s.warning || ''; $('warn').classList.toggle('hidden', !s.warning);
   drawSaved(); drawNet(); drawRecover();
   $('l-notice').textContent = s.notice || ''; $('l-notice').hidden = !s.notice;
@@ -149,11 +197,11 @@ function render(s) {
   $('oberr').classList.toggle('hidden', !errs.length);
   if (s.screen !== 'main') {
     if (s.error) showErr(s.error); else if (was !== s.screen) showErr('');
-    if (procShown) { procShown = false; window.ProcUI.reset(); window.DocUI.reset(); window.LinkUI.reset(); window.QuickUI.reset(); BACK.length = 0; view = 'proc'; }
+    if (procShown) { procShown = false; window.ProcUI.reset(); window.DocUI.reset(); window.LinkUI.reset(); window.HomeUI.reset(); Tools.all().forEach((t) => { if (t.page && t.page.reset) t.page.reset(); }); BACK.length = 0; FWD = []; view = 'home'; setSec = 'doc'; A.unpop(); }
     if (was !== s.screen && s.screen === 'login' && !settingsOpen) $('l-user').focus();
     return;
   }
-  if (was !== 'main') { showErr(''); settingsOpen = false; $('adm').open = false; layout(); }
+  if (was !== 'main') { showErr(''); settingsOpen = false; layout(); }
   if (!procShown || (s.lastSync !== lastSyncSeen && !s.syncing)) { lastSyncSeen = s.lastSync; showProc().catch((e) => showErr('เปิดหน้างานจัดซื้อไม่ได้: ' + e.message)); }
 }
 function drawNet() {
@@ -166,7 +214,7 @@ function drawNet() {
     $('btn-sync').textContent = 'ส่งสำเนาขึ้นเว็บทันที';
     const bkOld = S.lastBackup && Date.now() - new Date(S.lastBackup) > 3 * 864e5;
     const msg = S.readOnly ? 'กำลังส่งต่อเครื่องหลัก เครื่องนี้หยุดบันทึกงานและออกเลขไว้ก่อน จะยืนยันกับเว็บเองเมื่อมีอินเทอร์เน็ต' : S.pushStale ? 'ส่งสำเนาข้อมูลขึ้นเว็บไม่ได้มา ' + (S.pushStaleDays || 1) + ' วันแล้ว ข้อมูลยังอยู่ครบในเครื่องนี้ เชื่อมต่ออินเทอร์เน็ตแล้วกดส่งสำเนา หรือแจ้งผู้ดูแลระบบ'
-      : bkOld ? 'ยังไม่ได้สำรองข้อมูลมาหลายวัน กดสำรองได้ที่ ตั้งค่า > ข้อมูลในเครื่อง' : '';
+      : bkOld ? 'ยังไม่ได้สำรองข้อมูลมาหลายวัน กดสำรองได้ที่ ตั้งค่า > สำรองข้อมูล' : '';
     $('stale').classList.toggle('hidden', !main || !msg); $('stale-msg').textContent = msg; $('stale-btn').hidden = !S.pushStale;
     $('mig').classList.add('hidden');
     return;
@@ -181,21 +229,52 @@ function drawNet() {
   $('net-err').textContent = main ? S.error || '' : '';
 }
 $('stale-btn').onclick = () => btnBusy($('stale-btn'), 'กำลังส่ง…', async () => { await flush(); await run('sync', { full: false, push: true }); S = await run('state'); drawNet(); });
-$('mig-btn').onclick = () => { openSettings(); $('adm').open = true; setTimeout(() => { $('adm').scrollIntoView(); if (!$('m-migrate').classList.contains('hidden')) $('m-migrate').click(); }, 300); };
+$('mig-btn').onclick = () => { openSettings('local'); setTimeout(() => { if (!$('m-migrate').classList.contains('hidden')) $('m-migrate').click(); }, 300); };
 
 // ---------- ตั้งค่า ----------
-/** จากทางลัด: เปิดตั้งค่าตรงหัวข้อนั้นแล้วสั่งให้ เห็นผลข้างปุ่ม */
-A.settingsDo = (id, click) => { openSettings(); const b = $(id), d = b.closest('details'); if (d) d.open = true; b.scrollIntoView({ block: 'center' }); if (click !== false) b.click(); else b.focus(); };
-A.setView = (v) => setView(v);
-function openSettings() {
-  if (!settingsOpen) A.mark();
-  settingsOpen = true;
-  $('s-url').value = S.settings.gatewayUrl || ''; $('s-device').value = S.settings.deviceName || ''; $('s-clear').checked = !!S.settings.clearOnLogout; $('bk-msg').textContent = '';
-  $('s-fx').checked = S.settings.fx !== false; layout(); window.FX.enter($('v-setup'));
-  if (S.screen === 'main') { showDocInfo(); showMainInfo(); }
+/** หมวดของหน้าตั้งค่า (เมนูซ้าย) */
+const SETS = [['doc', 'เอกสาร', 'd'], ['backup', 'สำรองข้อมูล', 'd'], ['screen', 'หน้าจอ', 'd'], ['prog', 'โปรแกรม', 'd'], ['web', 'เชื่อมกับเว็บ', 'a'], ['local', 'ข้อมูลในเครื่อง', 'a'], ['tpl', 'แม่แบบเอกสารและไฟล์บันทึก', 'a']];
+function drawSet() {
+  const main = S.screen === 'main', sec = main ? setSec : 'web'; // ครั้งแรกที่ยังไม่มีลิงก์ หรือเปิดจากหน้าล็อกอิน: เห็นเฉพาะที่ใช้ได้
+  $('set-l').hidden = !main; $('adm-in').hidden = !main; $('pk-box').hidden = !local();
+  document.querySelectorAll('#set-r [data-sec]').forEach((x) => { x.hidden = x.dataset.sec !== sec; });
+  if (main) A.side($('set-l'), 'set', [['d', 'การใช้งาน'], ['a', 'สำหรับผู้ดูแลระบบ']].map((g) => ({ id: g[0], h: g[1], items: SETS.filter((x) => x[2] === g[0]).map((x) => ({ t: x[1], on: x[0] === setSec, at: 'data-set="' + x[0] + '"' })) })));
+}
+const setMenu = () => SETS.map((x) => ({ t: x[1], on: x[0] === setSec, go: () => openSettings(x[0]) }));
+$('set-l').onclick = (e) => { const b = e.target.closest('[data-set]'); if (b) openSettings(b.dataset.set); };
+/** จากหน้าแรกหรือช่องค้นหา: เปิดตั้งค่าตรงหมวดนั้นแล้วสั่งให้ เห็นผลข้างปุ่ม */
+A.settingsDo = (id, click) => { const b = $(id); openSettings(b.closest('[data-sec]').dataset.sec); b.scrollIntoView({ block: 'center' }); if (click !== false) b.click(); else b.focus(); };
+A.setView = (v, o) => setView(v, o); A.settings = (sec) => openSettings(sec);
+function openSettings(sec) {
+  const was = settingsOpen; if (!was || (sec && sec !== setSec)) A.mark();
+  settingsOpen = true; if (sec) setSec = sec;
+  layout(); $('set-r').scrollTop = 0; window.FX.enter(was ? $('set-r') : $('v-setup')); if (was) return;
+  $('s-url').value = S.settings.gatewayUrl || ''; $('s-device').value = S.settings.deviceName || ''; $('s-clear').checked = !!S.settings.clearOnLogout; $('bk-msg').textContent = $('pk-msg').textContent = '';
+  $('s-fx').checked = S.settings.fx !== false;
+  if (S.screen === 'main') { showDocInfo(); showMainInfo(); drawPack(); }
 }
 $('s-fx').onchange = async () => { const v = $('s-fx').checked; window.FX.set(v); S.settings.fx = v; await run('saveSettings', { fx: v }); };
 $('btn-settings').onclick = () => { if (settingsOpen) { settingsOpen = false; layout(); } else openSettings(); };
+
+// ---------- บัญชีของฉัน (กดชื่อผู้ใช้มุมขวาบน) ----------
+const ROLE = { admin: 'ผู้ดูแลระบบ', officer: 'เจ้าหน้าที่พัสดุ', head: 'หัวหน้าเจ้าหน้าที่พัสดุ', finance: 'เจ้าหน้าที่การเงิน', teacher: 'ครู', viewer: 'ดูข้อมูลอย่างเดียว' };
+/** ตัวอักษรในวงกลม: พยัญชนะตัวแรกของชื่อ ไม่นับคำนำหน้า */
+const initial = (n) => { const t = String(n || '').replace(/^(นางสาว|นาง|นาย|น\.ส\.|ว่าที่\s*ร\.?ต\.?|ครู|ดร\.)\s*/, ''), m = t.match(/[ก-ฮA-Za-z0-9]/); return m ? m[0].toUpperCase() : '?'; };
+function drawUser() {
+  const u = S.user; if (!u) return; const n = u.display_name || u.username;
+  $('me-n').textContent = n; $('me-a').textContent = $('me-big').textContent = initial(n); $('who').textContent = n;
+  $('me-sub').textContent = (u.roles || []).map((r) => ROLE[r] || r).join(' · ');
+}
+A.drawMe = () => {
+  const u = S.user || {}, ed = local() && !S.readOnly; $('me-name').value = u.display_name || u.username || ''; $('me-name').disabled = !ed; $('me-save').hidden = !ed; $('me-save').disabled = true;
+  $('me-msg').textContent = ed ? '' : S.readOnly ? 'เครื่องนี้ดูข้อมูลได้อย่างเดียว' : 'แก้ชื่อได้เมื่อเครื่องนี้เป็นเครื่องหลัก';
+  $('me-f').innerHTML = [['ชื่อผู้ใช้', u.username], ['บทบาท', (u.roles || []).map((r) => ROLE[r] || r).join(' · ') + ' (ผู้ดูแลระบบเป็นผู้กำหนด)'], ['เครื่องที่ใช้', S.settings.deviceName]].filter((x) => x[1]).map((x) => '<div><dt>' + x[0] + '</dt><dd>' + escLocal(x[1]) + '</dd></div>').join('');
+};
+$('me-name').oninput = () => { $('me-save').disabled = !$('me-name').value.trim() || $('me-name').value.trim() === (S.user.display_name || ''); $('me-msg').textContent = ''; };
+$('f-me').onsubmit = (e) => {
+  e.preventDefault();
+  btnBusy($('me-save'), 'กำลังบันทึก…', async () => { S = await run('setDisplayName', $('me-name').value.trim()); drawUser(); if (A.S.user) A.S.user.name = S.user.display_name; }).then(() => { A.drawMe(); $('me-msg').textContent = 'บันทึกแล้ว'; });
+};
 const escLocal = (t) => String(t === undefined || t === null ? '' : t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 function thTimeLocal(iso) { const d = new Date(iso); return isNaN(d) ? String(iso || '') : d.toLocaleString('th-TH', { dateStyle: 'medium', timeStyle: 'short' }); }
 /** ส่วน "ข้อมูลในเครื่อง": สถานะฐานหลักของเครื่อง ผลเทียบจำนวนแถว เลขล่าสุด และสำเนาสำรอง */
@@ -228,14 +307,14 @@ $('m-migrate').onclick = async () => {
   if (!confirm('ย้ายข้อมูลทั้งหมดลงเครื่องนี้?\n\n• หลังย้าย เครื่องนี้เป็นที่เก็บข้อมูลหลัก ทำงาน ออกเลข และเข้าสู่ระบบได้แม้ไม่มีอินเทอร์เน็ต\n• เว็บจะหยุดออกเลขเอง เพื่อไม่ให้เลขซ้ำกับเครื่องนี้ และรับสำเนาจากเครื่องเมื่อมีอินเทอร์เน็ต\n• งานที่ยังรอส่งต้องส่งให้ครบก่อน · ทำครั้งเดียว ใช้เวลาไม่ถึงนาที')) return;
   let msg = '';
   await btnBusy($('m-migrate'), 'กำลังย้ายข้อมูล…', async () => {
-    try { const r = await run('mainMigrate'); msg = r.verify.ok ? 'ย้ายเสร็จ จำนวนแถวตรงกับเซิร์ฟเวอร์ทุกตาราง และสำรองไว้แล้ว ขณะนี้ทำงานในเครื่องได้โดยไม่ต้องมีอินเทอร์เน็ต · ไฟล์ Word/PDF ที่ทำไว้ที่เครื่องเดิมไม่ได้ย้ายมาด้วย หากต้องการ คัดลอกโฟลเดอร์เอกสารของเครื่องเดิมมาไว้ที่ ' + (r.docRoot || docRootNow) + ' หรือกดจัดทำเอกสารใหม่จากงานก็ได้' : 'ย้ายเสร็จ แต่มีตารางที่จำนวนแถวไม่ตรง โปรดดูตารางด้านบน'; $('m-force').classList.add('hidden'); S = await run('state'); render(S); }
+    try { const r = await run('mainMigrate'); msg = r.verify.ok ? 'ย้ายเสร็จ จำนวนแถวตรงกับเซิร์ฟเวอร์ทุกตาราง และสำรองไว้แล้ว ขณะนี้ทำงานในเครื่องได้โดยไม่ต้องมีอินเทอร์เน็ต · เอกสาร แฟ้มแนบ และสมุดบันทึกของเครื่องเดิมย้ายด้วยแฟลชไดรฟ์: ทำสำเนาที่เครื่องเดิม แล้วกด “นำสำเนาเข้าเครื่องนี้” ที่ ตั้งค่า > สำรองข้อมูล' : 'ย้ายเสร็จ แต่มีตารางที่จำนวนแถวไม่ตรง โปรดดูตารางด้านบน'; $('m-force').classList.add('hidden'); S = await run('state'); render(S); }
     catch (e) { msg = 'ย้ายไม่สำเร็จ: ' + e.message; $('m-force').classList.toggle('hidden', !/เครื่องอื่นเป็นเครื่องหลัก|CLAIMED/.test(e.message)); }
   });
   showMainInfo(msg);
 };
 let docRootNow = '';
 $('m-hand').onclick = async () => {
-  if (!confirm('ส่งต่อเครื่องหลักไปเครื่องอื่น?\n\n• ส่งสำเนาทั้งหมดขึ้นเว็บก่อน หากส่งไม่ครบจะไม่ส่งต่อ และเครื่องนี้ทำงานได้ตามเดิม\n• ส่งต่อแล้ว เครื่องนี้ดูข้อมูลได้อย่างเดียว ออกเลขไม่ได้ (กันเลขซ้ำ)\n• จากนั้นกด "ย้ายข้อมูลลงเครื่องนี้" ที่เครื่องใหม่ด้วยบัญชีผู้ดูแล\n• ไฟล์ Word/PDF อยู่ที่ ' + docRootNow + ' หากต้องการไฟล์เดิมที่เครื่องใหม่ ให้คัดลอกโฟลเดอร์นี้ไปเอง')) return;
+  if (!confirm('ส่งต่อเครื่องหลักไปเครื่องอื่น?\n\n• ส่งสำเนาทั้งหมดขึ้นเว็บก่อน หากส่งไม่ครบจะไม่ส่งต่อ และเครื่องนี้ทำงานได้ตามเดิม\n• ส่งต่อแล้ว เครื่องนี้ดูข้อมูลได้อย่างเดียว ออกเลขไม่ได้ (กันเลขซ้ำ)\n• จากนั้นกด "ย้ายข้อมูลลงเครื่องนี้" ที่เครื่องใหม่ด้วยบัญชีผู้ดูแล\n• เอกสาร แฟ้มแนบ และสมุดบันทึกไม่ได้ส่งขึ้นเว็บ ให้ทำ “สำเนาลงแฟลชไดรฟ์” (ตั้งค่า > สำรองข้อมูล) แล้วนำเข้าที่เครื่องใหม่')) return;
   let msg = '';
   await btnBusy($('m-hand'), 'กำลังส่งสำเนาและส่งต่อ…', async () => {
     try { await flush(); const r = await run('mainHandover'); msg = 'ส่งต่อแล้ว กด "ย้ายข้อมูลลงเครื่องนี้" ที่เครื่องใหม่ได้ · โฟลเดอร์เอกสารของเครื่องนี้: ' + (r.docRoot || docRootNow); }
@@ -252,6 +331,17 @@ $('m-backup').onclick = async () => {
   showMainInfo();
 };
 $('m-open').onclick = () => btnBusy($('m-open'), 'กำลังเปิด…', () => run('backupOpen'));
+// ---------- สำเนาลงแฟลชไดรฟ์ ----------
+const mb = (n) => (n > 1073741824 ? (n / 1073741824).toFixed(1) + ' GB' : Math.max(1, Math.round(n / 1048576)) + ' MB');
+$('pk-auto').onchange = () => { A.pref('packAuto', $('pk-auto').checked); };
+function drawPack() { const l = S.settings.packLast; $('pk-auto').checked = !!S.settings.packAuto; $('pk-auto').disabled = !l; $('pk-auto-l').title = l ? '' : 'ทำสำเนาครั้งแรกก่อน จึงเปิดใช้ได้'; $('pk-last').textContent = l ? 'ทำสำเนาล่าสุด' + when(l.at) + ' ไว้ที่ ' + l.to : 'ยังไม่เคยทำสำเนาจากเครื่องนี้'; $('pk-go').textContent = l ? 'ทำสำเนาอีกครั้ง' : 'เลือกที่เก็บแล้วทำสำเนา'; }
+$('pk-go').onclick = () => btnBusy($('pk-go'), 'กำลังทำสำเนา…', async () => {
+  $('pk-msg').textContent = ''; await flush(); try { const r = await run('pack', 'out'); if (!r) return; S.settings.packLast = { at: r.at, to: r.to }; $('pk-msg').textContent = 'ทำสำเนาแล้ว ' + (r.copied ? 'คัดลอก ' + r.copied + ' ไฟล์ ' + mb(r.size) : 'ไฟล์เดิมเป็นปัจจุบันอยู่แล้ว') + (r.bad.length ? ' · คัดลอกไม่ได้ ' + r.bad.join(', ') + ' (อาจเปิดค้างอยู่)' : ''); } catch (e) { $('pk-msg').textContent = e.message; }
+}).then(drawPack);
+$('pk-in').onclick = () => btnBusy($('pk-in'), 'กำลังนำเข้า…', async () => {
+  $('pk-msg').textContent = ''; try { const r = await run('pack', 'in'); if (!r) return; S = await run('state'); $('pk-msg').textContent = 'นำเข้าแล้ว เอกสารและแฟ้มแนบ ' + r.copied + ' ไฟล์ บันทึก ' + r.notes + ' รายการ' + (r.from ? ' จากเครื่อง ' + r.from : '') + ({ in: ' · บัญชีวัสดุและทะเบียนครุภัณฑ์นำเข้าแล้ว', older: ' · บัญชีวัสดุในเครื่องนี้ใหม่กว่า จึงไม่นำเข้า' }[r.stock] || '') + ' · ไฟล์ที่ใหม่กว่าในเครื่องนี้ไม่ถูกทับ'; window.DocUI.reset(); ['ledger', 'asset'].forEach((k) => { const g = Tools.get(k); if (g && g.page && g.page.reset) g.page.reset(); }); if (window.NoteUI) window.NoteUI.load(true); } catch (e) { $('pk-msg').textContent = e.message; }
+});
+$('m-pack').onclick = () => A.settingsDo('pk-go', false);
 async function showDocInfo(msg) {
   try {
     const d = await run('docInfo');
@@ -311,10 +401,13 @@ $('oberr-btn').onclick = () => btnBusy($('oberr-btn'), 'กำลังใช้
 // คีย์ลัดของทั้งโปรแกรม (ใช้ตำแหน่งปุ่ม จึงได้ผลทั้งแป้นไทยและอังกฤษ)
 document.addEventListener('keydown', (e) => {
   if (S.screen !== 'main' || document.querySelector('.modal-bg')) return;
-  if (e.altKey && !e.ctrlKey && e.key === 'ArrowLeft' && !(view === 'doc' && !settingsOpen)) { e.preventDefault(); return goBack(); }
-  if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || $('main-nav').classList.contains('hidden')) return;
-  const go = { KeyK: 'quick', Digit1: 'proc', Digit2: 'doc', Digit3: 'wish', Digit4: 'reg' }[e.code];
-  if (go) { e.preventDefault(); setView(go); }
+  if (e.altKey && !e.ctrlKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); return e.key === 'ArrowLeft' ? goBack() : goFwd(); }
+  if (e.key === 'F1') { e.preventDefault(); if (window.HelpUI) window.HelpUI.here(); return; }
+  if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
+  const t = Tools.list().find((x) => x.code && x.code === e.code);
+  if (e.code === 'KeyK') { e.preventDefault(); setView('home'); window.HomeUI.focus(); }
+  else if (t) { e.preventDefault(); Tools.open(t.id); }
+  else if (e.code === 'KeyL') { e.preventDefault(); editAddr(true); }
   else if (e.code === 'KeyN' && window.ProcUI.canNew()) { e.preventDefault(); setView('proc'); window.ProcUI.newJob(); }
 });
 document.addEventListener('keydown', (e) => { if (e.key === 'F5' && S.screen === 'main') { e.preventDefault(); if (!$('btn-sync').disabled) $('btn-sync').click(); } });

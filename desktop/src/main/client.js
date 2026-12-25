@@ -120,17 +120,21 @@ class Client {
     try {
       if (Object.keys(this.main.itemWait()).length) await this.remote.pull(); // รู้ก่อนว่าเว็บรับทะเบียนพัสดุได้ และรหัสไม่ชนกัน
       await this.remote.push();
-      if (Object.keys(this.main.pushDirty()).length) throw new GatewayError('NOT_SENT', 'ยังมีตารางที่ส่งไม่ขึ้น');
+      const { STOCK_TABLES } = require('./local/remote-link'), { stockStamp } = require('./extras'), left = Object.keys(this.main.pushDirty());
+      if (left.some((t) => STOCK_TABLES.indexOf(t) < 0)) throw new GatewayError('NOT_SENT', 'ยังมีตารางที่ส่งไม่ขึ้น');
+      // บัญชีวัสดุที่เว็บยังเก็บไม่ได้: ส่งต่อได้เมื่อสำเนาบนแฟลชไดรฟ์เป็นปัจจุบัน เครื่องใหม่นำเข้าจากที่นั่น
+      const st = left.length ? stockStamp(this.main) : ''; if (st && this.main.meta('stock_packed', '') !== st) throw new GatewayError('NEED_PACK', 'บัญชีวัสดุและทะเบียนครุภัณฑ์ยังเก็บบนเว็บไม่ได้ ทำสำเนาลงแฟลชไดรฟ์ก่อน แล้วกดส่งต่ออีกครั้ง');
     } catch (e) {
-      this.main.setMeta('releasing', null); this.main.save(); this._set({});
+      this.main.setMeta('releasing', null); this.main.save(); this._set({}); if (e.code === 'NEED_PACK') throw e;
       throw new GatewayError('NOT_SENT', 'ส่งสำเนาขึ้นเว็บไม่ครบ (' + e.message + ') จึงยังไม่ส่งต่อ เครื่องนี้ยังเป็นเครื่องหลักและทำงานได้ตามเดิม');
     }
     return this._release();
   }
   async _release() {
-    const { PUSH_REPLACE } = require('./local/remote-link');
+    const { PUSH_REPLACE, STOCK_TABLES } = require('./local/remote-link');
     const c = this.main.meta('claimed', null), counts = {};
     PUSH_REPLACE.forEach((t) => { counts[t] = this.main.rows(t).length; });
+    STOCK_TABLES.forEach((t) => { const n = this.main.rows(t).length; if (n && !this.main.pushDirty()[t]) counts[t] = n; }); // มีบัญชีแล้วเท่านั้น เว็บรุ่นเดิมไม่รู้จักตารางเหล่านี้
     try { await this.remote.call('push_rows', { op: 'release', device: c.device, counts }); }
     catch (e) {
       if (e.code === 'NOT_MAIN') { this._markReleased({ by: 'web' }); return { released: true, docRoot: this.docs.root() }; }
@@ -260,7 +264,7 @@ class Client {
       throw e;
     }
     if (!r.data || !r.data.claimed) throw new GatewayError('OLD_SERVER', 'เว็บรุ่นนี้ยังให้เครื่องเป็นเครื่องหลักไม่ได้ กรุณาแจ้งผู้ดูแลระบบ');
-    const verify = this.main.importAll(r.data, { username: this.state.user.username, device: this.settings.deviceName });
+    const verify = this.main.importAll(r.data, { username: this.state.user.username, device: this.settings.deviceName, keep: require('./local/remote-link').STOCK_TABLES });
     if (!verify.ok) { this.main.save(); throw new GatewayError('VERIFY', 'จำนวนแถวที่รับมาไม่ตรงกับเว็บ ยังไม่สลับมาใช้ในเครื่อง ลองย้ายใหม่อีกครั้ง'); }
     this.main.setMeta('claimed', { at: new Date().toISOString(), device, by: this.state.user.username });
     this.main.setMeta('released', null); this.main.setMeta('releasing', null);
@@ -391,6 +395,15 @@ class Client {
     return this.getState();
   }
 
+  /** แก้ชื่อที่แสดงของบัญชีตนเอง (เครื่องเป็นตัวหลักเท่านั้น) — ส่งขึ้นเว็บเมื่อเว็บรับได้ ดู remote-link.js */
+  async setDisplayName(name) {
+    if (!this.isLocal()) throw new GatewayError('NOT_LOCAL', 'แก้ชื่อได้เมื่อเครื่องนี้เป็นเครื่องหลัก');
+    if (this._readOnlyErr()) throw this._readOnlyErr();
+    const r = await this.local.call('set_name', { name }), s = this.session();
+    s.user = Object.assign({}, s.user, { display_name: r.data.display_name }); this._writeJson('session.json', s);
+    this._set({ user: s.user }); this.backupAfterSave('save'); this._schedulePush();
+    return this.getState();
+  }
   async changePassword(oldPw, newPw) {
     if (String(newPw || '').length < 8) throw new GatewayError('WEAK_PASSWORD', 'รหัสผ่านต้องยาวอย่างน้อย 8 ตัว');
     if (this.isLocal() && this._readOnlyErr()) throw this._readOnlyErr();

@@ -18,7 +18,8 @@ const GAS_FILES = [
   [path.join(__dirname, 'gas'), 'Procure.js'],
   [path.join(__dirname, 'gas'), 'Brand.js'],
   [path.join(__dirname, 'gas'), 'Items.js'],
-  [path.join(__dirname, 'gas'), 'Planning.js']
+  [path.join(__dirname, 'gas'), 'Planning.js'],
+  [path.join(__dirname, 'gas'), 'Stock.js']
 ];
 const ROLES = ['admin', 'officer', 'head', 'finance', 'viewer'];
 const STAFF_ROLES = ['admin', 'officer', 'head', 'finance'];
