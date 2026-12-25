@@ -31,6 +31,15 @@ jobs:
         run: npx electron-builder --win nsis --x64 --publish ${{ inputs.publish && 'always' || 'never' }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: attach fixed-name copy (ลิงก์ดาวน์โหลดรุ่นล่าสุดเสมอ releases/latest/download/procure-desktop-setup.exe)
+        if: ${{ inputs.publish }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VER=$(node -p "require('./package.json').version")
+          cp "dist/procure-desktop-setup-$VER.exe" dist/procure-desktop-setup.exe
+          gh release upload "v$VER" dist/procure-desktop-setup.exe --clobber
       - name: check packaged dependencies
         shell: bash
         run: |
