@@ -67,7 +67,15 @@
    "item_name",
    "unit",
    "note",
-   "updated_at"
+   "updated_at",
+   "active",
+   "ref_price",
+   "ref_price_source",
+   "ref_price_date",
+   "ref_price_by",
+   "created_by",
+   "created_at",
+   "updated_by"
   ],
   "Vendor": [
    "vendor_id",
@@ -421,7 +429,8 @@
   "issue_date",
   "start_date",
   "end_date",
-  "price_date"
+  "price_date",
+  "ref_price_date"
  ],
  "DATETIME_COLUMNS": [
   "created_at",
@@ -517,7 +526,9 @@
   "expires_at",
   "revoked_at",
   "last_used",
-  "done_at"
+  "done_at",
+  "ref_price_source",
+  "ref_price_date"
  ],
  "EDITABLE_CONFIG": [
   "number_style",

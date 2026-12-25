@@ -7,10 +7,10 @@
   var RUN = {}, WAIT = {}, seq = 0, LAST = null, LOG = [], open = false, timer = null;
   // นานเกินนี้ (วินาที) บอกว่านานกว่าปกติ พร้อมคำแนะนำ
   var SLOW = { word: 30, pdf: 90, save: 5, confirm: 8, backup: 20, push: 60, pull: 60, sync: 30, migrate: 180, handover: 120, ui: 8 };
-  var TIP = { word: 'ถ้าเปิดไฟล์ Word ของงานนี้ค้างไว้ ปิดก่อนจะเร็วขึ้น', pdf: 'Word กำลังแปลงไฟล์อยู่ ใช้งานส่วนอื่นต่อได้ ถ้ามีหน้าต่างของ Word ถามค้างอยู่ ให้ตอบหรือปิดก่อน', push: 'ทำงานต่อได้ตามปกติ ข้อมูลอยู่ในเครื่องครบแล้ว', pull: 'ทำงานต่อได้ตามปกติ', save: 'ดิสก์ของเครื่องอาจกำลังทำงานหนัก รออีกสักครู่', confirm: 'รอจนได้เลขก่อน อย่าปิดโปรแกรม', backup: 'ดิสก์ของเครื่องอาจกำลังทำงานหนัก', migrate: 'อย่าปิดโปรแกรมจนกว่าจะเสร็จ' };
-  var CALLS = { apiProcGet: 'เปิดข้อมูลงาน', apiProcList: 'อ่านรายการงาน', apiDocIndex: 'อ่านรายการไฟล์เอกสาร', apiBrandAll: 'อ่านคำขอและฐานราคา', apiPlanOverview: 'อ่านกิจกรรมของแผนงาน', apiPlanFile: 'ตรวจไฟล์กิจกรรม', apiPlanSheet: 'ดึงกิจกรรมจาก Google Sheet', apiPlanApply: 'นำเข้ากิจกรรม', apiProcLog: 'อ่านประวัติของงาน', apiProcSaveVendor: 'บันทึกข้อมูลร้าน', apiProcUploadDocs: 'ส่งเอกสารขึ้น Drive', apiProcNextNo: 'ดูเลขถัดไป' };
+  var TIP = { word: 'หากเปิดไฟล์ Word ของงานนี้ค้างไว้ ปิดก่อนจะเร็วขึ้น', pdf: 'Word กำลังแปลงไฟล์อยู่ ใช้งานส่วนอื่นต่อได้ หากมีหน้าต่างของ Word ถามค้างอยู่ ให้ตอบหรือปิดก่อน', push: 'ทำงานต่อได้ตามปกติ ข้อมูลอยู่ในเครื่องครบแล้ว', pull: 'ทำงานต่อได้ตามปกติ', save: 'ดิสก์ของเครื่องอาจกำลังทำงานหนัก รออีกสักครู่', confirm: 'กรุณารอจนได้เลขที่ และอย่าปิดโปรแกรม', backup: 'ดิสก์ของเครื่องอาจกำลังทำงานหนัก', migrate: 'กรุณาอย่าปิดโปรแกรมจนกว่าจะเสร็จ' };
+  var CALLS = { apiProcGet: 'เปิดข้อมูลงาน', apiProcList: 'อ่านรายการงาน', apiBrandAll: 'อ่านคำขอและฐานราคา', apiPlanOverview: 'อ่านกิจกรรมของแผนงาน', apiPlanFile: 'ตรวจไฟล์กิจกรรม', apiPlanSheet: 'ดึงกิจกรรมจาก Google Sheet', apiPlanApply: 'นำเข้ากิจกรรม', apiProcLog: 'อ่านประวัติของงาน', apiProcSaveVendor: 'บันทึกข้อมูลร้านค้า', apiProcUploadDocs: 'ส่งเอกสารขึ้น Drive', apiProcNextNo: 'ดูเลขถัดไป' };
   var BG = { push: 1, pull: 1, sync: 1 }; // งานเบื้องหลังกับเว็บ: ไม่สำเร็จไม่รบกวนหน้าจอ ดูได้ในบันทึก
-  var ST = { ok: 'เสร็จ', bad: 'ไม่สำเร็จ', warn: 'ทำได้บางส่วน', skip: 'ข้าม', cut: 'ค้าง', run: 'กำลังทำ' };
+  var ST = { ok: 'เสร็จ', bad: 'ไม่สำเร็จ', warn: 'ทำได้บางส่วน', skip: 'ข้าม', cut: 'ค้าง', run: 'กำลังดำเนินการ' };
   function sec(ms) { var s = Math.max(0, Math.round(ms / 1000)); return s < 60 ? s + ' วินาที' : Math.floor(s / 60) + ' นาที' + (s % 60 ? ' ' + (s % 60) + ' วินาที' : ''); }
   function p2(n) { return ('0' + n).slice(-2); }
   function clock(iso) { var d = new Date(iso), n = new Date(); return (d.toDateString() === n.toDateString() ? '' : d.getDate() + '/' + (d.getMonth() + 1) + ' ') + p2(d.getHours()) + ':' + p2(d.getMinutes()) + ':' + p2(d.getSeconds()); }
@@ -20,10 +20,10 @@
     return a.sort(function (x, y) { return (BG[x.kind] ? 1 : 0) - (BG[y.kind] ? 1 : 0) || (x.at < y.at ? 1 : -1); });
   }
   function slow(x) { return Date.now() - new Date(x.at) > (SLOW[x.kind] || 15) * 1000; }
-  function plain(x) { var m = String(x.detail || ''); if (/EBUSY|EPERM|EACCES/.test(m)) return 'ไฟล์ถูกเปิดค้างอยู่ในโปรแกรมอื่น'; if (/ENOSPC/.test(m)) return 'พื้นที่ในเครื่องเต็ม'; if (BG[x.kind] && x.state === 'bad' && /เน็ต|อินเทอร์|ติดต่อ|fetch|network|ENOTFOUND|OFFLINE/i.test(m)) return 'ยังไม่มีเน็ต จะลองใหม่เอง'; return m; }
+  function plain(x) { var m = String(x.detail || ''); if (/EBUSY|EPERM|EACCES/.test(m)) return 'ไฟล์ถูกเปิดค้างอยู่ในโปรแกรมอื่น'; if (/ENOSPC/.test(m)) return 'พื้นที่ในเครื่องเต็ม'; if (BG[x.kind] && x.state === 'bad' && /เน็ต|อินเทอร์|ติดต่อ|fetch|network|ENOTFOUND|OFFLINE/i.test(m)) return 'ไม่มีอินเทอร์เน็ต จะลองใหม่โดยอัตโนมัติ'; return m; }
   function draw() {
     var a = running(), t = $('stat-t'), b = $('stat'), n = a.length, x = a[0], now = Date.now(), s, cls;
-    if (n) { var ms = now - new Date(x.at); s = x.title + (x.detail ? ' · ' + x.detail : '') + (ms > 2500 ? ' · ' + sec(ms) : '') + (slow(x) ? ' · นานกว่าปกติ กดดูรายละเอียด' : '') + (n > 1 ? ' (และอีก ' + (n - 1) + ' อย่าง)' : ''); cls = slow(x) ? 'slow' : 'run'; }
+    if (n) { var ms = now - new Date(x.at); s = x.title + (x.detail ? ' · ' + x.detail : '') + (ms > 2500 ? ' · ' + sec(ms) : '') + (slow(x) ? ' · นานกว่าปกติ กดดูรายละเอียด' : '') + (n > 1 ? ' (และอีก ' + (n - 1) + ' รายการ)' : ''); cls = slow(x) ? 'slow' : 'run'; }
     else if (LAST && LAST.state === 'bad' && !BG[LAST.kind] && now - LAST.end < 10 * 60000) { s = 'ไม่สำเร็จ: ' + LAST.title + ' กดดูรายละเอียด'; cls = 'bad'; }
     else if (LAST && !BG[LAST.kind] && LAST.state !== 'bad' && now - LAST.end < 8000) { s = 'เสร็จแล้ว: ' + LAST.title + (LAST.detail ? ' · ' + LAST.detail : ''); cls = 'ok'; }
     else { s = 'พร้อมทำงาน'; cls = ''; }
@@ -39,7 +39,7 @@
   function drawLog() {
     var box = $('stat-list'); if (!box) return;
     var a = running(), done = LOG.filter(function (x) { return x.state !== 'run'; }).slice(-150).reverse();
-    var h = '<h4>กำลังทำ</h4>' + (a.length ? a.map(function (x) { return rowHtml(Object.assign({}, x, { state: 'run' })); }).join('') : '<p class="muted small">ตอนนี้ไม่มีอะไรค้างอยู่</p>') + '<h4>ทำไปแล้ว</h4>' + (done.length ? done.map(rowHtml).join('') : '<p class="muted small">ยังไม่มีรายการ</p>');
+    var h = '<h4>กำลังทำ</h4>' + (a.length ? a.map(function (x) { return rowHtml(Object.assign({}, x, { state: 'run' })); }).join('') : '<p class="muted small">ขณะนี้ไม่มีงานที่ค้างอยู่</p>') + '<h4>รายการที่ผ่านมา</h4>' + (done.length ? done.map(rowHtml).join('') : '<p class="muted small">ยังไม่มีรายการ</p>');
     if (box.__h !== h) { var top = box.scrollTop; box.__h = h; box.innerHTML = h; box.scrollTop = top; }
   }
   function show() {
@@ -54,7 +54,7 @@
     var b = $('stat-copy');
     Promise.all([window.api.sysInfo(), window.api.activityList()]).then(function (r) {
       var i = r[0].data || {}, now = Date.now(), L = (r[1].data || []).slice(-150).reverse();
-      var text = ['บันทึกการทำงาน โปรแกรมจัดซื้อพัสดุ รุ่น ' + i.version, 'คัดลอกเมื่อ ' + new Date().toLocaleString('th-TH'), i.os + ' · ' + i.cpu + ' · แรม ' + i.ramAll + ' GB ว่าง ' + i.ramFree + ' GB', ''].concat(L.map(function (x) { return [clock(x.at), ST[x.state], sec(x.state === 'run' ? now - new Date(x.at) : x.ms), x.title + (x.n > 1 ? ' (' + x.n + ' ครั้ง)' : ''), x.detail].filter(Boolean).join(' | '); })).join('\n');
+      var text = ['บันทึกการทำงาน โปรแกรมจัดซื้อพัสดุ รุ่น ' + i.version, 'คัดลอกเมื่อ ' + new Date().toLocaleString('th-TH'), i.os + ' · ' + i.cpu + ' · หน่วยความจำ ' + i.ramAll + ' GB ว่าง ' + i.ramFree + ' GB', ''].concat(L.map(function (x) { return [clock(x.at), ST[x.state], sec(x.state === 'run' ? now - new Date(x.at) : x.ms), x.title + (x.n > 1 ? ' (' + x.n + ' ครั้ง)' : ''), x.detail].filter(Boolean).join(' | '); })).join('\n');
       return navigator.clipboard.writeText(text).catch(function () { var t = document.createElement('textarea'); t.value = text; document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove(); });
     }).then(function () { b.textContent = 'คัดลอกแล้ว'; setTimeout(function () { b.textContent = 'คัดลอกบันทึก'; }, 2000); });
   }

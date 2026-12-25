@@ -63,9 +63,9 @@ test('ออฟไลน์: บันทึกงานใหม่และย
     assert.ok(!(await call('apiProcList', '')).rows.some((r) => /^L\d+$/.test(r.proc_id)), 'ไม่มีรหัสชั่วคราวค้าง');
     assert.strictEqual((await call('apiProcGet', p1.proc_id, {})).proc.proc_id, 'PR00003', 'รหัสชั่วคราวยังเปิดงานได้');
     // หน้าจอที่ยังเปิดงานค้างไว้ (ถือรหัสชั่วคราวและรุ่นเดิม) บันทึกต่อได้ ไม่ชนกับรุ่นที่เครื่องนี้ส่งเอง
-    const again = await call('apiProcSave', Object.assign(newJob({ proc_id: p1.proc_id, request_date: '2026-12-22', subject: 'แก้ต่อหลังส่งคิว' }), { baseRev: cf.proc.rev }));
-    assert.strictEqual(again.proc_id, 'PR00003'); assert.strictEqual(m.st.procs.PR00003.proc.subject, 'แก้ต่อหลังส่งคิว');
-    // แต่ถ้ามีคนอื่นแก้ต่อ ยังกันเขียนทับได้
+    const again = await call('apiProcSave', Object.assign(newJob({ proc_id: p1.proc_id, request_date: '2026-12-22', subject: 'แก้ไขต่อหลังส่งคิว' }), { baseRev: cf.proc.rev }));
+    assert.strictEqual(again.proc_id, 'PR00003'); assert.strictEqual(m.st.procs.PR00003.proc.subject, 'แก้ไขต่อหลังส่งคิว');
+    // แต่ถ้ามีคนอื่นแก้ไขต่อ ยังกันเขียนทับได้
     m.st.procs.PR00003.proc.rev += 3;
     await assert.rejects(call('apiProcSave', Object.assign(newJob({ proc_id: 'PR00003' }), { baseRev: again.rev })), /ผู้ใช้อื่น/);
   } finally { c.shutdown(); await m.close(); }

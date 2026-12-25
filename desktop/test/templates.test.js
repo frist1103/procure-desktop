@@ -1,5 +1,5 @@
 'use strict';
-/** แม่แบบก่อนออกเอกสาร: ออนไลน์ตรวจของใหม่ก่อนทุกครั้ง · ช้า/ออฟไลน์ใช้ของในเครื่องและบอกวันที่ · หลังอัปเดตโปรแกรมดึงใหม่ 1 รอบ */
+/** แม่แบบก่อนจัดทำเอกสาร: ออนไลน์ตรวจของใหม่ก่อนทุกครั้ง · ช้า/ออฟไลน์ใช้ของในเครื่องและบอกวันที่ · หลังอัปเดตโปรแกรมดึงใหม่ 1 รอบ */
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs'); const os = require('os'); const path = require('path');
@@ -29,7 +29,7 @@ const f01Text = async (r) => (await JSZip.loadAsync(fs.readFileSync(require('url
 const newF01 = async (m, text) => { const t = m.st.docAssets.templates[0]; t.rev = 'r' + Date.now(); t.b64 = await makeTemplate([text]); };
 const lastDone = (events) => events.filter((e) => e.phase === 'done').pop();
 
-test('ออนไลน์: แก้แม่แบบที่เซิร์ฟเวอร์แล้ว ออกเอกสารครั้งถัดไปได้แม่แบบใหม่ทันที (แม้ของในเครื่องยังไม่เก่า)', async () => {
+test('ออนไลน์: แก้แม่แบบที่เซิร์ฟเวอร์แล้ว จัดทำเอกสารครั้งถัดไปได้แม่แบบใหม่ทันที (แม้ของในเครื่องยังไม่เก่า)', async () => {
   const { m, c, events, call } = await setup();
   try {
     const p = await call('apiProcSave', tor());

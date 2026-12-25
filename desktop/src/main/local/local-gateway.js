@@ -8,6 +8,8 @@
 const crypto = require('crypto');
 const { GatewayError } = require('../gateway');
 const { GasHost, thStamp } = require('./gas-host');
+const { PlanSync } = require('./plan-sync');
+const { DbAdmin } = require('../dbadmin');
 
 const ITER = 2000;           // เท่ากับเว็บ (AUTH.ITER) เพื่อให้รหัสเดียวกันใช้ได้ทั้งสองที่
 const MIN_PW = 8;
@@ -43,6 +45,7 @@ class LocalGateway {
     this.now = opt.now || (() => Date.now());
     this.remote = opt.remote || null;
     this.onWrite = opt.onWrite || (() => {});
+    this.backup = opt.backup || (() => '');
     this.url = 'local:';
     this.token = '';
     const src = this.main.meta('source', {}) || {};
@@ -56,6 +59,7 @@ class LocalGateway {
   }
 
   stamp() { return thStamp(this.now()); }
+  get planSync() { return this._plan || (this._plan = new PlanSync(this)); }
 
   // ---------------- บันทึกลงไฟล์ ----------------
   /** เขียนตารางที่เปลี่ยนลงฐานหลัก + จดว่าต้องส่งขึ้นเว็บ (ทุกคำสั่งที่แก้ข้อมูลผ่านตรงนี้) */
@@ -66,13 +70,14 @@ class LocalGateway {
     const out = {};
     names.forEach((n) => { const t = this.host.table(n); out[n] = { cols: t.headers, rows: t.rows }; });
     this.main.writeTables(out);
-    this.main.markPush(names);
+    this.main.markPush(names, this.host.touchedItems);
+    this.host.touchedItems.clear();
     this.main.save();
     try { this.onWrite(names); } catch (e) { /* แจ้งเตือนเท่านั้น */ }
     return names;
   }
   /** คำสั่งล้ม: ทิ้งสิ่งที่แก้ไปครึ่งทางในหน่วยความจำ โหลดตารางเดิมจากไฟล์ */
-  _rollback() { const names = Array.from(this.host.changed); this.host.changed.clear(); this.host.forget(names); }
+  _rollback() { const names = Array.from(this.host.changed); this.host.changed.clear(); this.host.touchedItems.clear(); this.host.forget(names); }
 
   _write(fn) {
     try { const r = fn(); this._commit(); return r; } catch (e) { this._rollback(); throw e; }
@@ -88,10 +93,10 @@ class LocalGateway {
   _saveSessions(s) { this.main.setMeta('sessions', s); this.main.save(); }
 
   _auth(token) {
-    if (!token) throw err('NO_TOKEN', 'ต้องล็อกอินก่อน');
+    if (!token) throw err('NO_TOKEN', 'ต้องเข้าสู่ระบบก่อน');
     const s = this._sessions()[sha(token)];
-    if (!s) throw err('BAD_TOKEN', 'บัตรผ่านไม่ถูกต้อง — กรุณาล็อกอินใหม่');
-    if (s.expires && s.expires <= this.now()) throw err('EXPIRED', 'บัตรผ่านหมดอายุ — กรุณาล็อกอินใหม่');
+    if (!s) throw err('BAD_TOKEN', 'สิทธิ์เข้าใช้งานไม่ถูกต้อง กรุณาเข้าสู่ระบบใหม่');
+    if (s.expires && s.expires <= this.now()) throw err('EXPIRED', 'สิทธิ์เข้าใช้งานหมดอายุ กรุณาเข้าสู่ระบบใหม่');
     const row = this._userRow(s.username);
     if (!row || !truthy(row.active === '' ? 'TRUE' : row.active)) throw err('DISABLED', 'บัญชีนี้ถูกปิดใช้งาน');
     if (!roles(row.roles).length) throw err('DISABLED', 'บัญชีนี้ยังไม่มีบทบาท');
@@ -105,12 +110,12 @@ class LocalGateway {
     const row = this._userRow(u);
     if (!row || !truthy(row.active === '' ? 'TRUE' : row.active)) { pbkdf2(password, 'AAAA', ITER); throw bad(); }
     const now = this.now();
-    if (row.locked_until && stampMs(row.locked_until) > now) throw err('LOCKED', 'บัญชีถูกล็อกชั่วคราวถึง ' + String(row.locked_until).substring(11, 16) + ' น. เพราะใส่รหัสผิดหลายครั้ง');
+    if (row.locked_until && stampMs(row.locked_until) > now) throw err('LOCKED', 'บัญชีถูกล็อกชั่วคราวถึง ' + String(row.locked_until).substring(11, 16) + ' น. เพราะกรอกรหัสผ่านผิดหลายครั้ง');
     if (!row.pw_hash || !safeEq(pbkdf2(password, row.pw_salt, row.pw_iter), row.pw_hash)) {
       const f = Number(row.failed_count || 0) + 1;
       if (f >= MAX_FAIL) {
         this._write(() => this.host.update('AppUsers', row._row, { failed_count: 0, locked_until: thStamp(now + LOCK_MIN * 60000) }));
-        throw err('LOCKED', 'ใส่รหัสผิด ' + MAX_FAIL + ' ครั้ง — บัญชีถูกล็อก ' + LOCK_MIN + ' นาที (หรือใช้รหัสกู้คืนที่ "ลืมรหัสผ่าน")');
+        throw err('LOCKED', 'กรอกรหัสผ่านผิด ' + MAX_FAIL + ' ครั้ง บัญชีถูกล็อก ' + LOCK_MIN + ' นาที (หรือใช้รหัสกู้คืนที่ "ลืมรหัสผ่าน")');
       }
       this._write(() => this.host.update('AppUsers', row._row, { failed_count: f }));
       throw bad(' (เหลืออีก ' + (MAX_FAIL - f) + ' ครั้งก่อนถูกล็อก)');
@@ -228,28 +233,55 @@ class LocalGateway {
         if (!fn) throw err('UNKNOWN_ACTION', 'ไม่รู้จักคำสั่ง brand "' + p.op + '"');
         return p.op === 'all' ? run(fn, []) : write(fn, (p.args || []).slice(0, 2));
       }
-      case 'plan': return this.plan(String(p.op || ''), (p.args || []).slice(0, 2), run, write);
+      case 'item': {
+        const fn = { all: 'apiItemAll', save: 'apiItemSave', active: 'apiItemActive' }[String(p.op || '')];
+        if (!fn) throw err('UNKNOWN_ACTION', 'ไม่รู้จักคำสั่ง item "' + p.op + '"');
+        return p.op === 'all' ? run(fn, []) : write(fn, (p.args || []).slice(0, 2));
+      }
+      case 'plan': return this.plan(String(p.op || ''), (p.args || []).slice(0, 2), run, write, row);
+      case 'db': return this.db(String(p.op || ''), (p.args || [])[0] || {}, row);
       case 'doc_assets': case 'upload': return this._remote(action, p);
       default: throw err('UNKNOWN_ACTION', 'ไม่รู้จักคำสั่ง ' + action);
     }
   }
 
   async _remote(action, p) {
-    if (!this.remote) throw err('OFFLINE', 'ส่วนนี้ต้องต่ออินเทอร์เน็ต');
+    if (!this.remote) throw err('OFFLINE', 'ส่วนนี้ต้องเชื่อมต่ออินเทอร์เน็ต');
     const q = Object.assign({}, p); delete q.token;
     if (action === 'upload') await this.remote.pushNow(); // เว็บต้องมีงานนี้ก่อน จึงรับเอกสารเข้าโฟลเดอร์ของงานได้
     return (await this.remote.call(action, q)).data;
   }
 
-  async plan(op, args, run, write) {
+  /** หน้าฐานข้อมูล: ผู้ดูแลระบบเท่านั้น */
+  async db(op, a, row) {
+    if (roles(row.roles).indexOf('admin') < 0) throw err('FORBIDDEN', 'หน้าฐานข้อมูลใช้ได้เฉพาะผู้ดูแลระบบ');
+    const D = this._db || (this._db = new DbAdmin(this)), by = 'app:' + row.username;
     switch (op) {
-      case 'overview': return run('apiPlanOverview', []);
+      case 'tables': return D.tables();
+      case 'list': return D.list(a);
+      case 'edit': return D.edit(a, by, this.backup);
+      case 'history': return D.history();
+      case 'undo': return D.undo(a.id, by, this.backup);
+      case 'xlsx': return D.xlsx(a);
+      default: throw err('UNKNOWN_ACTION', 'ไม่รู้จักคำสั่ง db "' + op + '"');
+    }
+  }
+
+  async plan(op, args, run, write, row) {
+    const P = this.planSync, can = () => { if (!roles(row.roles).some((r) => ['admin', 'officer', 'head'].indexOf(r) >= 0)) throw err('FORBIDDEN', 'บัญชีนี้ไม่มีสิทธิ์รับข้อมูลจากแผนงาน'); };
+    switch (op) {
+      case 'overview': return Object.assign(run('apiPlanOverview', []), { sync: P.info() });
+      // ดึงเองเป็นรอบ: ดึงเดี๋ยวนี้ · ยืนยัน/ไม่รับค่าที่เปลี่ยน · เปิด/ปิด
+      case 'sync': can(); if (!this.remote) throw err('OFFLINE', 'ส่วนนี้ต้องเชื่อมต่ออินเทอร์เน็ต'); return P.pull((a, q) => this.remote.call(a, q));
+      case 'decide': can(); return P.decide((args[0] || []).map(String), !!args[1], row.username);
+      case 'auto': can(); P.put({ auto: !!args[0], tried: 0 }); return P.info();
       case 'inbox': return run('apiPlanInbox', []);
       case 'file': return run('apiPlanFile', args);
       case 'apply': return write('apiPlanApply', args);
       case 'reject': return write('apiPlanReject', args);
       // อ่าน Google Sheet / ตั้งลิงก์ / ส่งข้อมูลกลับแผนงาน ต้องใช้ Google จริง
-      case 'sheet': case 'set_sheet': case 'export': return this._remote('plan', { op, args });
+      case 'set_sheet': { const r = await this._remote('plan', { op, args }); P.put({ tried: 0, hold: P.st().hold.filter((h) => h.by !== 'sheet'), no: {}, bad: [], at: '', ok: null, error: '' }); if (this.remote.tick) setImmediate(() => this.remote.tick(true).catch(() => {})); return r; }
+      case 'sheet': case 'export': return this._remote('plan', { op, args });
       default: throw err('UNKNOWN_ACTION', 'ไม่รู้จักคำสั่ง plan "' + op + '"');
     }
   }

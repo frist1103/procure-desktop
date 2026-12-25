@@ -1,5 +1,5 @@
 'use strict';
-/** 0.14: ทำเอกสารใหม่ต้องได้ฉบับใหม่ทุกครั้ง · ไฟล์เปิดค้าง · โฟลเดอร์เปลี่ยนชื่อ · รู้ว่าฉบับไหนเก่ากว่าข้อมูล · รายการไฟล์หน้าเอกสาร · บันทึกการทำงาน */
+/** 0.14: จัดทำเอกสารใหม่ต้องได้ฉบับใหม่ทุกครั้ง · ไฟล์เปิดค้าง · โฟลเดอร์เปลี่ยนชื่อ · รู้ว่าฉบับไหนเก่ากว่าข้อมูล · รายการไฟล์หน้าเอกสาร · บันทึกการทำงาน */
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs'), os = require('os'), path = require('path');
@@ -29,7 +29,7 @@ async function setup(convert) {
   return { m, c, root, events, calls, act, call, edit, dataDir, end: async () => { c.shutdown(); await m.close(); } };
 }
 
-test('แก้ข้อมูลแล้วทำใหม่ระหว่างที่ PDF ชุดเดิมยังทำอยู่: ได้ฉบับใหม่ทันที และผลของชุดเก่าไม่มาทับ', async () => {
+test('แก้ไขข้อมูลแล้วจัดทำใหม่ระหว่างที่ PDF ชุดเดิมยังทำอยู่: ได้ฉบับใหม่ทันที และผลของชุดเก่าไม่มาทับ', async () => {
   let open; const gate = new Promise((r) => { open = r; });
   const x = await setup(async (jobs, n, ok) => { if (n === 1) await gate; return ok(jobs); });
   try {
@@ -138,10 +138,20 @@ test('หน้าเอกสาร: เห็นเอกสารของร
     const dir = x.c.docs.jobFolder(p.proc_id);
     fs.writeFileSync(path.join(dir, 'ใบเสนอราคา.jpg'), 'x'); fs.mkdirSync(path.join(dir, 'สแกน')); fs.writeFileSync(path.join(dir, 'สแกน', 'ลงนามแล้ว.pdf'), 'x'); fs.writeFileSync(path.join(dir, '~$x.docx'), 'x');
     fs.mkdirSync(path.join(x.root, 'ปีงบประมาณ 2569', 'งานเก่าทำมือ'), { recursive: true }); fs.writeFileSync(path.join(x.root, 'ปีงบประมาณ 2569', 'งานเก่าทำมือ', 'a.xlsx'), 'x');
-    const ix = await x.call('apiDocIndex'), f = ix.folders.find((y) => y.proc_id === p.proc_id);
-    assert.deepStrictEqual(f.files.filter((y) => y.form).map((y) => [y.form, !!y.doc, !!y.pdf]), [['F01', true, true], ['F02', true, true], ['F03', true, true]]);
-    assert.deepStrictEqual(f.files.filter((y) => !y.form).map((y) => y.name).sort(), ['ลงนามแล้ว', 'ใบเสนอราคา.jpg'].sort());
-    assert.ok(ix.folders.some((y) => !y.proc_id && y.fy === '2569' && y.files.length === 1));
+    const { DocFs } = require('../src/main/docfs'), opened = [], shown = [];
+    const d = new DocFs(x.c, { open: async (q) => { opened.push(q); return ''; }, reveal: (q) => shown.push(q), clip: async () => {}, openable: /\.(docx|pdf|xlsx|jpg)$/i });
+    const top = await d.list(''); assert.deepStrictEqual(top.items.map((y) => y.n).sort(), ['ปีงบประมาณ 2569', 'ปีงบประมาณ 2570']);
+    const year = await d.list('ปีงบประมาณ 2570'), me = year.items.find((y) => y.id === p.proc_id); assert.ok(me, 'โฟลเดอร์งานรู้ว่าเป็นงานไหน');
+    const inside = await d.list(me.r); assert.strictEqual(inside.job, p.proc_id); assert.ok(inside.items.some((y) => y.n === 'ใบเสนอราคา.jpg') && !inside.items.some((y) => /^~|^\.proc/.test(y.n)));
+    const forms = (await d.search({ q: '', rel: '', form: 'F01' })).items; assert.deepStrictEqual(forms.map((y) => path.extname(y.n)).sort(), ['.docx', '.pdf'], 'ไม่นับฉบับก่อนหน้า');
+    assert.deepStrictEqual((await d.search({ q: '', rel: '', form: 'other' })).items.map((y) => y.n).sort(), ['a.xlsx', 'ลงนามแล้ว.pdf', 'ใบเสนอราคา.jpg'].sort());
+    assert.ok((await d.search({ q: 'ชมพู', rel: '' })).items.some((y) => y.r === me.r), 'ค้นด้วยชื่อพัสดุ');
+    assert.deepStrictEqual(await d.go('"' + path.join(dir, 'ใบเสนอราคา.jpg') + '"', ''), { rel: me.r, file: 'ใบเสนอราคา.jpg' });
+    assert.deepStrictEqual(await d.go('งานเก่าทำมือ', 'ปีงบประมาณ 2569'), { rel: 'ปีงบประมาณ 2569/งานเก่าทำมือ' });
+    await assert.rejects(d.go('999/2570', ''), /ไม่พบงานเลขที่ 999/); await assert.rejects(d.list('../..'), (e) => e.code === 'OUTSIDE'); await assert.rejects(d.go('../../..', ''), (e) => e.code === 'NOT_FOUND');
+    if (process.platform !== 'win32') { fs.symlinkSync(require('os').tmpdir(), path.join(dir, 'ทางลัด')); await assert.rejects(d.list(me.r + '/ทางลัด'), (e) => e.code === 'OUTSIDE', 'ทางลัดที่ชี้ออกนอกโฟลเดอร์'); fs.unlinkSync(path.join(dir, 'ทางลัด')); }
+    await d.open(me.r + '/ใบเสนอราคา.jpg'); assert.strictEqual(opened.length, 1); fs.writeFileSync(path.join(dir, 'x.bat'), 'x'); await d.open(me.r + '/x.bat'); assert.ok(opened.length === 1 && shown.length === 1, 'ไฟล์ที่รันได้ไม่ถูกเปิด');
+    fs.rmSync(path.join(dir, 'ใบเสนอราคา.jpg')); await assert.rejects(d.open(me.r + '/ใบเสนอราคา.jpg'), (e) => e.code === 'NOT_FOUND');
     const row = (await x.call('apiProcList', '', {})).rows[0]; assert.match(row.items_text, /ชมพู/); assert.ok('created_at' in row);
   } finally { await x.end(); }
 });
@@ -151,10 +161,10 @@ test('บันทึกการทำงาน: เริ่ม จบ รว�
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'act-')), 'logs', 'a.log'), seen = [];
   const a = new Activity({ file, onChange: (i) => seen.push(i.state) });
   await a.run('save', 'บันทึกงาน “ก”', async () => 1); await a.run('save', 'บันทึกงาน “ก”', async () => 1);
-  await assert.rejects(a.run('push', 'ส่งสำเนา', async () => { throw new Error('ไม่มีเน็ต'); }));
+  await assert.rejects(a.run('push', 'ส่งสำเนา', async () => { throw new Error('ไม่มีอินเทอร์เน็ต'); }));
   a.start('sync', 'อ่าน', { quiet: true }).ok();
-  a.start('pdf', 'ทำ PDF', { long: true, detail: 'กำลังเปิด Word' });
-  assert.deepStrictEqual(a.list().map((i) => [i.title, i.state, i.n || 1]), [['บันทึกงาน “ก”', 'ok', 2], ['ส่งสำเนา', 'bad', 1], ['ทำ PDF', 'run', 1]]);
+  a.start('pdf', 'จัดทำ PDF', { long: true, detail: 'กำลังเปิด Word' });
+  assert.deepStrictEqual(a.list().map((i) => [i.title, i.state, i.n || 1]), [['บันทึกงาน “ก”', 'ok', 2], ['ส่งสำเนา', 'bad', 1], ['จัดทำ PDF', 'run', 1]]);
   const b = new Activity({ file });
   assert.deepStrictEqual(b.list().map((i) => i.state), ['ok', 'bad', 'cut']);
 });

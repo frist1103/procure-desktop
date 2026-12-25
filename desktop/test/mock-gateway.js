@@ -66,7 +66,7 @@ function createMock() {
             pw_salt: salt, pw_iter: 2000, pw_hash: crypto.pbkdf2Sync(Buffer.from(st.users[k].password, 'utf8'), Buffer.from(salt, 'base64'), 2000, 32, 'sha256').toString('base64'), updated_at: st.users[k].updated_at || '' };
         });
         const T = {
-          Config: compact([{ key: 'school_name', value: 'โรงเรียนทดสอบ' }, { key: 'fiscal_year_current', value: '2570' }], ['key', 'value', 'note']),
+          Config: compact([{ key: 'school_name', value: 'โรงเรียนทดสอบ' }, { key: 'fiscal_year_current', value: '2570' }].concat(st.planSheetUrl ? [{ key: 'plan_sheet_url', value: st.planSheetUrl }] : []), ['key', 'value', 'note']),
           Vendor: compact(st.vendors || [{ vendor_id: 'V1', vendor_name: 'ร้านทดสอบ', branch: '' }], ['vendor_id', 'vendor_name', 'branch']),
           Procurement: compact(procs.map((d) => d.proc), ['proc_id', 'fiscal_year', 'proc_no', 'status', 'subject', 'vendor_id', 'total_amount', 'updated_at', 'rev']),
           ProcItem: compact([].concat(...procs.map((d) => d.items)), ['proc_id', 'line_no', 'description', 'qty', 'unit', 'unit_price', 'amount']),
@@ -77,8 +77,8 @@ function createMock() {
           OwnerWish: compact(st.wishes || [], ['wish_id', 'item_code', 'item_name', 'qty', 'unit', 'brand', 'spec', 'strict', 'requester', 'project_id', 'activity_name', 'project_name', 'state', 'created_by', 'updated_at']),
           ...(st.fullExport ? {
             Department: compact(st.depts || [], ['dept_id', 'dept_name', 'dept_type', 'active']),
-            Category: compact([{ cat_code: '101', cat_name: 'วัสดุสำนักงาน', type: 'วัสดุ' }], ['cat_code', 'cat_name', 'type']),
-            Item: compact((st.items || []).map((i) => Object.assign({ cat_code: '101' }, i)), ['item_code', 'cat_code', 'item_name', 'unit']),
+            Category: compact(st.cats || [{ cat_code: '101', cat_name: 'วัสดุสำนักงาน', type: 'วัสดุ' }], ['cat_code', 'cat_name', 'type']),
+            Item: compact((st.items || []).map((i) => Object.assign({ cat_code: '101' }, i)), ['item_code', 'cat_code', 'item_name', 'unit', 'updated_at']),
             Project: compact((st.projects || []).map((p) => Object.assign({ active: 'TRUE', plan_status: 'อนุมัติ' }, p)), ['project_id', 'fiscal_year', 'project_name', 'responsible_unit', 'owner_person_id', 'budget_amount', 'budget_source', 'active', 'activity_name', 'admin_group', 'plan_status', 'buy_month', 'rationale', 'objectives']),
             ItemBrand: compact(st.brands || [], ['brand_id', 'item_code', 'item_name', 'brand', 'model', 'spec', 'unit', 'price', 'price_date', 'shop', 'active']),
             FormTemplate: compact((st.forms || []).map((f, i) => Object.assign({ seq: i + 1, active: 'TRUE', step: [1, 1, 1, 2, 2, 3, 3, 3, 3, 3, 4, 5][i] || 1 }, f)), ['form_key', 'form_name', 'seq', 'active', 'step']),
@@ -97,7 +97,7 @@ function createMock() {
         if (partial) Object.keys(T).forEach((k) => { if (!req.tables.includes(k)) delete T[k]; });
         const counts = {}; Object.keys(T).forEach((k) => { counts[k] = T[k].rows.length; });
         if (st.exportBadCount) counts[st.exportBadCount] += 1; // จำลองเซิร์ฟเวอร์บอกจำนวนไม่ตรงกับที่ส่ง
-        return { ok: true, data: { tables: T, counts, env: 'test', version: '0.6.0', data_version: st.dataVersion, server_time: stamp(st.now), claimed: !!req.claim } };
+        return { ok: true, data: { tables: T, counts, env: 'test', version: '0.6.0', data_version: st.dataVersion, server_time: stamp(st.now), claimed: !!req.claim, caps: st.caps || ['item_upsert'] } };
       }
       case 'push_rows': {
         if (st.pushFail) return err(st.pushFail === 'offline' ? 'OFFLINE' : 'SERVER', 'ส่งไม่ได้');
@@ -114,7 +114,12 @@ function createMock() {
         if (!st.claimed || !st.claimed.device || req.device !== st.claimed.device) return err('NOT_MAIN', 'เครื่องนี้ไม่ใช่ตัวหลัก');
         st.pushes = st.pushes || []; st.pushes.push(req.tables);
         st.web = st.web || {};
-        Object.keys(req.tables).forEach((n) => { st.web[n] = req.tables[n]; });
+        if (req.tables.Item && !(st.caps || ['item_upsert']).includes('item_upsert')) return err('BAD_TABLE', 'ส่งตาราง Item แบบ upsert ไม่ได้');
+        Object.keys(req.tables).forEach((n) => {
+          const old = n === 'Item' ? st.web[n] : null; // ส่งมาเฉพาะแถวที่แก้ → สะสม
+          if (old) { const k = old.cols.indexOf('item_code'), k2 = req.tables[n].cols.indexOf('item_code'); st.web[n] = Object.assign({}, req.tables[n], { rows: old.rows.filter((r) => !req.tables[n].rows.some((x) => x[k2] === r[k])).concat(req.tables[n].rows) }); }
+          else st.web[n] = req.tables[n];
+        });
         return { ok: true, data: { tables: Object.keys(req.tables).length } };
       }
       case 'pull': {
@@ -150,6 +155,7 @@ function createMock() {
         return { ok: true, data: { proc: d.proc, confirmed: true, missing: [] } };
       }
       case 'plan': // กิจกรรมจากแผนงาน: ตัวตรวจจริงอยู่ที่เซิร์ฟเวอร์ (ชุดทดสอบใน planning-import/tests)
+        if (req.op === 'sheet' && st.planSheet !== undefined) { st.sheetReads = (st.sheetReads || 0) + 1; if (!st.planSheet) return err('FAILED', 'เปิดชีตไม่ได้ ให้แผนงานแชร์แบบผู้มีสิทธิ์อ่าน'); const rows = JSON.parse(JSON.stringify(st.planSheet)); return { ok: true, data: { from: 'sheet', title: 'ชีตของแผนงาน (จำลอง)', rows, count: {}, notes: [] } }; }
         return req.op === 'overview' ? { ok: true, data: { rows: st.planRows || [], logs: [], waiting: 0, sheetUrl: '', canImport: true, canSet: false, reader: '' } } : { ok: false, error: { code: 'FAILED', message: 'ประตูจำลองไม่มีข้อมูลแผนงาน' } };
       case 'upload': {
         st.uploads = (st.uploads || []).concat([{ proc_id: req.proc_id, form_key: req.form_key, file_name: req.file_name, size: Buffer.from(req.b64 || '', 'base64').length }]);

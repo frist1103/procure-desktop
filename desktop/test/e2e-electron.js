@@ -22,7 +22,7 @@ app.whenReady().then(async () => {
   m.st.projects = [{ project_id: 'TEST-A1', project_name: 'โครงการสมมุติหนึ่ง', activity_name: 'กิจกรรมสมมุติซื้อของ', fiscal_year: 2570, budget_amount: 50000, admin_group: 'วิชาการ', responsible_unit: 'งานทดสอบ', budget_source: 'เงินอุดหนุน', buy_month: '01/2570', rationale: 'เหตุผลสมมุติ', objectives: 'วัตถุประสงค์สมมุติ', owner_person_id: 'P1' }];
   Object.assign(m.st.procs.PR00001.proc, { reason: 'ใช้ในงานสอน', project_name: 'โครงการทดสอบ', admin_group: 'วิชาการ', budget_amount: 5000, tor_order_no: '12', budget_source: 'เงินบำรุง',
     delivery_days: 15, tor_memo_date: '2026-12-20', price_validity_days: 15, warranty_years: 1, repair_days: 7, budget_year: '2570', price_source: 'สืบราคาจากท้องตลาด', responsible_unit: 'งานพัสดุ' });
-  m.st.procs.PR00001.specs = [{ proc_id: 'PR00001', section: 'background', seq: 1, text: 'ความเป็นมา' }, { proc_id: 'PR00001', section: 'objective', seq: 1, text: 'เพื่อใช้' }, { proc_id: 'PR00001', section: 'spec', seq: 1, text: 'สเปก' }];
+  m.st.procs.PR00001.specs = [{ proc_id: 'PR00001', section: 'background', seq: 1, text: 'ความเป็นมา' }, { proc_id: 'PR00001', section: 'objective', seq: 1, text: 'เพื่อใช้' }, { proc_id: 'PR00001', section: 'spec', seq: 1, text: 'คุณลักษณะ' }];
   m.st.procs.PR00001.committees = m.st.procs.PR00001.committees.concat([1, 2, 3].map((n) => ({ proc_id: 'PR00001', kind: 'TOR', seq: n, person_id: 'P' + n, role_label: 'กรรมการ' })));
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'procure-e2e-'));
   const docRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'procure-e2e-docs-'));
@@ -39,8 +39,8 @@ app.whenReady().then(async () => {
     await until("!document.getElementById('v-setup').classList.contains('hidden')", 'หน้าตั้งค่า');
     ok(true, 'เปิดครั้งแรกขึ้นหน้าตั้งค่า');
     await js(`document.getElementById('s-url').value=${JSON.stringify(url)}; document.getElementById('s-save').click();`);
-    await until("!document.getElementById('v-login').classList.contains('hidden')", 'หน้าล็อกอิน');
-    ok(await js("!document.getElementById('envbar').classList.contains('hidden')"), 'แถบสนามทดสอบขึ้น (env=test)');
+    await until("!document.getElementById('v-login').classList.contains('hidden')", 'หน้าเข้าสู่ระบบ');
+    ok(await js("!document.getElementById('envbar').classList.contains('hidden')"), 'แถบระบบทดสอบขึ้น (env=test)');
     await js("document.getElementById('l-user').value='officer1'; document.getElementById('l-pass').value='Temp12345'; document.getElementById('f-login').requestSubmit();");
     await until("!document.getElementById('v-must').classList.contains('hidden')", 'หน้าเปลี่ยนรหัส');
     ok(true, 'รหัสชั่วคราว → บังคับเปลี่ยนรหัส');
@@ -51,7 +51,7 @@ app.whenReady().then(async () => {
     await until("!!document.getElementById('ed-steps')", 'เปิดงานในฟอร์ม 5 ขั้น');
     ok(await js("document.getElementById('page-proc').innerText.includes('ขอซื้อแล้ว')"), 'งานที่ขอซื้อแล้วเปิดที่ขั้นถัดไปตามเว็บ');
     await js("document.querySelector('#ed-steps [data-step=\"1\"]').click()");
-    await until("document.getElementById('f-subject') && document.getElementById('f-subject').value.includes('PR00001')", 'ไปขั้นที่ 1');
+    await until("document.getElementById('f-subject') && document.getElementById('f-subject').value.includes('PR00001')", 'ไปยังขั้นที่ 1');
     ok(await js("!!document.getElementById('ed-steps') && !!document.getElementById('act-save')"), 'เปิดงานในฟอร์ม 5 ขั้นของเว็บได้');
     await wait(500); await shot('d2b-editor');
     // หน้าจอแบ่งสองฝั่ง + ปุ่มหลักปุ่มเดียว
@@ -84,23 +84,23 @@ app.whenReady().then(async () => {
     await click('#ed-steps [data-step="1"]'); await wait(400);
     ok(await js(`document.getElementById('f-project_name').value===${JSON.stringify(keepPlace)}`), 'ออกโดยไม่บันทึก: เปิดกลับมาได้ค่าเดิม ไม่ติดค่าที่ทิ้งไปแล้ว');
     ok(await js("document.getElementById('act-state').textContent.indexOf('ยังไม่บันทึก')<0"), 'เปิดกลับมาแล้วไม่ขึ้นว่ามีการแก้ไข');
-    // D2c + 0.7.2: ออกเอกสารขั้นที่ 1 เบื้องหลัง (กดซ้ำ 2 ครั้งติดกัน → ได้งานเดียว)
+    // D2c + 0.7.2: จัดทำเอกสารขั้นที่ 1 เบื้องหลัง (กดซ้ำ 2 ครั้งติดกัน → ได้งานเดียว)
     const t0 = Date.now();
     await js("document.getElementById('act-gen').click(); document.getElementById('act-gen') && document.getElementById('act-gen').click();");
-    await until("document.getElementById('act-gen') && document.getElementById('act-gen').disabled && document.getElementById('act-gen').textContent.includes('กำลังทำเอกสาร')", 'ปุ่มขึ้นว่ากำลังทำ');
-    ok(Date.now() - t0 < 1500, 'กดออกเอกสารแล้วปุ่มขึ้น "กำลังทำเอกสาร…" ทันที และกดซ้ำไม่ได้');
+    await until("document.getElementById('act-gen') && document.getElementById('act-gen').disabled && document.getElementById('act-gen').textContent.includes('กำลังจัดทำเอกสาร')", 'ปุ่มขึ้นว่ากำลังทำ');
+    ok(Date.now() - t0 < 1500, 'กดจัดทำเอกสารแล้วปุ่มขึ้น "กำลังจัดทำเอกสาร…" ทันที และกดซ้ำไม่ได้');
     ok(await js("document.getElementById('load-ov').hidden"), 'ไม่มีหน้ารอบังทั้งจอ ใช้งานต่อได้');
     await until("document.getElementById('notes').innerText.includes('ไฟล์ Word พร้อมแล้ว')", 'การ์ดมุมจอ: Word พร้อม');
-    ok(await js("document.getElementById('notes').innerText.includes('กำลังทำ PDF')"), 'การ์ดมุมขวาล่างบอกว่าได้ Word แล้ว กำลังทำ PDF');
+    ok(await js("document.getElementById('notes').innerText.includes('กำลังจัดทำ PDF')"), 'การ์ดมุมขวาล่างบอกว่าได้ Word แล้ว กำลังจัดทำ PDF');
     await shot('d2c-word-ready');
     await until("document.getElementById('notes').innerText.includes('เอกสารพร้อมแล้ว')", 'การ์ดมุมจอ: เอกสารพร้อม');
     const fy = path.join(docRoot, 'ปีงบประมาณ 2570');
     const jobDir = fs.existsSync(fy) ? fs.readdirSync(fy).map((n) => path.join(fy, n))[0] : '';
     const torFiles = jobDir && fs.existsSync(path.join(jobDir, '1 กำหนด TOR')) ? fs.readdirSync(path.join(jobDir, '1 กำหนด TOR')) : [];
-    ok(torFiles.filter((n) => /\.docx$/.test(n)).length === 3 && torFiles.filter((n) => /\.pdf$/.test(n)).length === 3, 'ออกเอกสารขั้น 1 ในเครื่อง ได้ Word 3 ไฟล์และ PDF 3 ไฟล์ (' + path.basename(jobDir || '-') + ')');
-    ok(pdfCalls.length === 1 && !fs.existsSync(path.join(jobDir, '1 กำหนด TOR', 'ฉบับก่อนหน้า')), 'กดซ้ำแล้วทำเอกสารชุดเดียว ไม่ซ้ำ');
+    ok(torFiles.filter((n) => /\.docx$/.test(n)).length === 3 && torFiles.filter((n) => /\.pdf$/.test(n)).length === 3, 'จัดทำเอกสารขั้น 1 ในเครื่อง ได้ Word 3 ไฟล์และ PDF 3 ไฟล์ (' + path.basename(jobDir || '-') + ')');
+    ok(pdfCalls.length === 1 && !fs.existsSync(path.join(jobDir, '1 กำหนด TOR', 'ฉบับก่อนหน้า')), 'กดซ้ำแล้วจัดทำเอกสารชุดเดียว ไม่ซ้ำ');
     ok(await js("document.getElementById('notes').innerText.includes('ได้ไฟล์ Word และ PDF แล้ว')"), 'การ์ดบอกว่าได้ Word และ PDF');
-    ok(await js("!document.getElementById('act-gen').disabled"), 'ปุ่มออกเอกสารกลับมากดได้');
+    ok(await js("!document.getElementById('act-gen').disabled"), 'ปุ่มจัดทำเอกสารกลับมากดได้');
     await js("document.querySelector('#notes [data-a=\"files\"]').click()");
     ok(await js("document.querySelectorAll('#notes .nl a[href$=\".pdf\"]').length === 3"), 'กด "ดูเอกสาร" ที่การ์ดแล้วเห็นไฟล์พร้อมลิงก์ PDF');
     await shot('d2c-generated');
@@ -179,7 +179,7 @@ app.whenReady().then(async () => {
     await click('[data-cmrm="INSPECT"][data-i="2"]'); await wait(100);
     ok((await roles()).length === 3 && !(await js("!!document.querySelector('[data-cmrm]')")), 'ลบแล้วกลับเป็น 3 คน และลบต่ำกว่า 3 ไม่ได้');
     await click('[data-cmset="INSPECT"]'); await wait(100);
-    ok((await roles()).join('|') === '1. ผู้ตรวจรับพัสดุ', 'ใช้คนเดียว');
+    ok((await roles()).join('|') === '1. ผู้ตรวจรับพัสดุ', 'แต่งตั้งผู้รับผิดชอบคนเดียว');
     await shot('cmte-1');
     await js("document.getElementById('act-save').click()");
     for (let i = 0; i < 50 && m.st.procs.PR00001.committees.filter((c) => c.kind === 'INSPECT').length !== 1; i++) await wait(100);
@@ -235,7 +235,7 @@ app.whenReady().then(async () => {
     }
     ok(seenRef, 'รายการพัสดุของงานแสดงราคาอ้างอิงจากฐานยี่ห้อ');
     await shot('brand-in-job');
-    // รุ่น 0.11: ข้อมูลในเครื่อง (หน้าตั้งค่า) — ผู้ไม่ใช่ผู้ดูแลไม่เห็นปุ่มย้าย, ผู้ดูแลย้ายแล้วเห็นผลเทียบ
+    // รุ่น 0.11: ข้อมูลในเครื่อง (หน้าตั้งค่า) ผู้ไม่ใช่ผู้ดูแลไม่เห็นปุ่มย้าย, ผู้ดูแลย้ายแล้วเห็นผลเทียบ
     await click('#btn-settings');
     await until("document.getElementById('m-status').textContent.includes('สำเนาสำรอง')", 'ส่วนข้อมูลในเครื่อง');
     ok(await js("document.getElementById('m-migrate').classList.contains('hidden') && document.getElementById('m-status').textContent.includes('ยังไม่ได้ย้าย')"), 'ข้อมูลในเครื่อง: ยังไม่ย้าย และบัญชีเจ้าหน้าที่ไม่เห็นปุ่มย้าย');
@@ -249,8 +249,8 @@ app.whenReady().then(async () => {
     ok(await js("document.getElementById('m-msg').textContent.includes('ตรงกับเซิร์ฟเวอร์ทุกตาราง') && document.getElementById('m-status').textContent.includes('ย้ายข้อมูลลงเครื่องแล้ว') && document.querySelectorAll('#m-table table.mini tr').length > 7"), 'ผู้ดูแลย้ายข้อมูลทุกตาราง เห็นจำนวนแถวตรงกันและเลขล่าสุด');
     await shot('v011-local-data');
     await click('#m-backup');
-    await until("document.getElementById('m-msg').textContent === 'สำรองแล้ว'", 'สำรองตอนนี้');
-    ok(true, 'กดสำรองตอนนี้ได้');
+    await until("document.getElementById('m-msg').textContent === 'สำรองแล้ว'", 'สำรองทันที');
+    ok(true, 'กดสำรองทันทีได้');
     m.st.users.officer1.roles = m.st.users.officer1.roles.filter((r) => r !== 'admin');
     await click('#s-cancel'); await wait(300);
     // อัปเดต: ดาวน์โหลดเบื้องหลัง → เด้งถาม → ไว้ทีหลัง = แถบ "ติดตั้งตอนปิดโปรแกรม"
@@ -267,7 +267,7 @@ app.whenReady().then(async () => {
     Object.values(m.st.sessions).forEach((s) => { s.revoked = true; });
     await js("document.getElementById('btn-sync').click()");
     await until("!document.getElementById('v-login').classList.contains('hidden')", 'ถูกสั่งออก');
-    ok(await js("document.getElementById('err').textContent.includes('สั่งออก')"), 'ผู้ดูแลสั่งออก → กลับหน้าล็อกอินพร้อมข้อความ');
+    ok(await js("document.getElementById('err').textContent.includes('สั่งออก')"), 'ผู้ดูแลสั่งออก → กลับหน้าเข้าสู่ระบบพร้อมข้อความ');
     await shot('d2a-revoked');
   } catch (e) {
     fail.push(e.message); console.log('FAIL ' + e.message);

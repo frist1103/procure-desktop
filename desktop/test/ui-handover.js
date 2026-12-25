@@ -14,7 +14,7 @@ app.whenReady().then(async () => {
   const url = PHASE === 'B' ? process.env.HO_URL : K.url;
   try {
     await until("!document.getElementById('v-setup').classList.contains('hidden')", 'ตั้งค่าครั้งแรก');
-    await js(`document.getElementById('s-url').value=${JSON.stringify(url)};document.getElementById('s-save').click()`); await until("!document.getElementById('v-login').classList.contains('hidden')", 'ล็อกอิน');
+    await js(`document.getElementById('s-url').value=${JSON.stringify(url)};document.getElementById('s-save').click()`); await until("!document.getElementById('v-login').classList.contains('hidden')", 'เข้าสู่ระบบ');
     await js("document.getElementById('l-user').value='officer1';document.getElementById('l-pass').value='NewPass9999';document.getElementById('f-login').requestSubmit()");
     await until("document.querySelectorAll('#proc-list tr.p-card').length>=5", 'หน้าแรก'); await wait(300);
     await js('window.confirm=()=>true;1');
@@ -40,8 +40,8 @@ app.whenReady().then(async () => {
       for (let i = 0; i < 400 && !out.includes('READY'); i++) await wait(100);
       await click('#btn-settings'); await click('#btn-settings'); await js("document.getElementById('adm').open=true;1"); await wait(400);
       ok(await js("!document.getElementById('m-hand-box').hidden"), 'ผู้ดูแลเห็นปุ่มส่งต่อเครื่องหลัก'); await shot('hand-button');
-      await click('#m-hand'); await until("!document.getElementById('v-login').classList.contains('hidden')", 'กลับหน้าล็อกอินหลังส่งต่อ', 20000);
-      ok(/ส่งต่อเครื่องหลักแล้ว/.test(await T('#l-notice')), 'หน้าล็อกอินบอกว่าส่งต่อแล้ว'); await shot('handed');
+      await click('#m-hand'); await until("!document.getElementById('v-login').classList.contains('hidden')", 'กลับหน้าเข้าสู่ระบบหลังส่งต่อ', 20000);
+      ok(/ส่งต่อเครื่องหลักแล้ว/.test(await T('#l-notice')), 'หน้าเข้าสู่ระบบบอกว่าส่งต่อแล้ว'); await shot('handed');
       await js("document.getElementById('l-user').value='officer1';document.getElementById('l-pass').value='NewPass9999';document.getElementById('f-login').requestSubmit()");
       await until("document.querySelectorAll('#proc-list tr.p-card').length>=5", 'เข้าดูข้อมูลหลังส่งต่อ');
       ok(/ดูข้อมูลได้อย่างเดียว/.test(await T('#stale')), 'แถบบอกว่าดูข้อมูลได้อย่างเดียว');

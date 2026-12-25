@@ -1,11 +1,13 @@
 'use strict';
 /** main.js — หน้าต่างโปรแกรม + ช่องทางคุยกับหน้าจอ (IPC) */
-const { app, BrowserWindow, ipcMain, safeStorage, shell, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, safeStorage, shell, dialog, clipboard } = require('electron');
 const fs = require('fs');
 const { fileURLToPath } = require('url');
 const path = require('path');
 const { Client } = require('./client');
 const { setupUpdater } = require('./updater');
+const { DocFs } = require('./docfs');
+const { GatewayError } = require('./gateway');
 
 let win = null;
 let client = null;
@@ -13,7 +15,7 @@ let client = null;
 /** เข้ารหัสบัตรผ่านด้วยที่เก็บรหัสของ Windows (DPAPI) — ผูกกับบัญชี Windows ของเครื่องนี้ */
 const secretBox = {
   encrypt(s) {
-    if (!safeStorage.isEncryptionAvailable()) throw new Error('เครื่องนี้ไม่มีที่เก็บรหัสของ Windows ให้ใช้ — โปรแกรมจะจำการล็อกอินไม่ได้');
+    if (!safeStorage.isEncryptionAvailable()) throw new Error('เครื่องนี้ไม่มีที่เก็บรหัสของ Windows ให้ใช้ โปรแกรมจะจำการเข้าสู่ระบบไม่ได้');
     return safeStorage.encryptString(String(s)).toString('base64');
   },
   decrypt(b64) { return safeStorage.decryptString(Buffer.from(String(b64), 'base64')); }
@@ -45,7 +47,7 @@ async function openLocal(url) {
     const root = path.resolve(client.docs.root());
     const inside = p === root || p.toLowerCase().startsWith(root.toLowerCase() + path.sep);
     if (!inside) return;
-    if (!fs.existsSync(p)) return tell('ไม่พบไฟล์นี้แล้ว อาจถูกย้าย ลบ หรือเปลี่ยนชื่อ กดทำเอกสารใหม่ได้จากหน้างาน');
+    if (!fs.existsSync(p)) return tell('ไม่พบไฟล์นี้แล้ว อาจถูกย้าย ลบ หรือเปลี่ยนชื่อ กดจัดทำเอกสารใหม่ได้จากหน้างาน');
     if (!fs.statSync(p).isDirectory() && !OPENABLE.test(p)) return shell.showItemInFolder(p);
     const err = await openPath(p);
     if (err) tell('เปิดไม่ได้: เครื่องนี้ไม่มีโปรแกรมสำหรับเปิดไฟล์ชนิดนี้ หรือไฟล์ถูกใช้งานอยู่');
@@ -80,6 +82,17 @@ function boot(opt) {
     if (err) throw new Error('เปิดโฟลเดอร์ไม่ได้: ' + err);
     return require('url').pathToFileURL(d).href;
   });
+  const dfs = new DocFs(client, { open: (p) => openPath(p), reveal: opt.reveal || ((p) => shell.showItemInFolder(p)), openable: OPENABLE, ...(opt.clip ? { clip: opt.clip } : {}) });
+  handle('docFs', (op, a) => dfs.call(op, a));
+  // หน้าฐานข้อมูล (ผู้ดูแลระบบ): ส่งออก = เขียนไฟล์ลงโฟลเดอร์ดาวน์โหลดแล้วชี้ให้เห็น
+  handle('db', async (op, a) => {
+    if (!client.isLocal()) throw new GatewayError('NOT_LOCAL', 'หน้าฐานข้อมูลใช้ได้เมื่อเครื่องนี้เป็นเครื่องหลัก (ตั้งค่า > ข้อมูลในเครื่อง)');
+    const r = (await client._gateway().call('db', { op, args: [a || {}] })).data;
+    if (op === 'xlsx') { const dir = opt.downloads || app.getPath('downloads'), f = path.join(dir, r.name); await require('fs').promises.writeFile(f, r.buf); (opt.reveal || ((p) => shell.showItemInFolder(p)))(f); return { name: r.name, rows: r.rows }; }
+    if (op === 'edit' || op === 'undo') await client.sync().catch(() => null);
+    return r;
+  });
+  handle('copyText', (t) => { clipboard.writeText(String(t || '')); return true; });
   handle('activityList', () => client.act.list());
   handle('sysInfo', () => { const os = require('os'), gb = (n) => (n / 1073741824).toFixed(1); return { version: require('../../package.json').version, os: os.version() + ' ' + os.release(), cpu: (os.cpus()[0] || {}).model || '', ramAll: gb(os.totalmem()), ramFree: gb(os.freemem()) }; });
   handle('state', () => client.getState());
@@ -102,7 +115,7 @@ function boot(opt) {
   handle('updateCheck', () => upd.check());
   handle('updateDownload', () => upd.download());
   handle('updateInstall', () => {
-    if (client.docs.active()) throw Object.assign(new Error('กำลังทำเอกสารอยู่ — รอให้เสร็จก่อน แล้วค่อยกดติดตั้ง'), { code: 'BUSY' });
+    if (client.docs.active()) throw Object.assign(new Error('กำลังจัดทำเอกสารอยู่ รอให้เสร็จก่อน แล้วจึงกดติดตั้ง'), { code: 'BUSY' });
     return upd.install();
   });
   handle('docActive', () => client.docs.active());

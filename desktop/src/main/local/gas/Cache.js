@@ -78,7 +78,7 @@ function buildRefSnapshot_(level) {
     departments: compact_(readAll_('Department').filter(function (d) { return String(d.active).toUpperCase() !== 'FALSE'; }), ['dept_id', 'dept_name', 'dept_type']),
     signers: compact_(signers, ['sign_key', 'sign_label', 'person_id', 'title_override']),
     categories: compact_(readAll_('Category'), ['cat_code', 'cat_name', 'type']),
-    items: compact_(readAll_('Item'), ['item_code', 'cat_code', 'item_name', 'unit']),
+    items: compact_(readAll_('Item').filter(function (i) { return !itemOff_(i); }), ['item_code', 'cat_code', 'item_name', 'unit', 'ref_price', 'ref_price_source', 'ref_price_date']),
     vendors: compact_(vendors, vendorCols),
     // เฉพาะกิจกรรมที่อนุมัติ · โปรแกรมรุ่นก่อน 0.9.0 แสดง dept เป็นบรรทัดรอง จึงใส่ชื่อกิจกรรมให้แยกออกว่าเป็นกิจกรรมไหน
     projects: compact_(readAll_('Project').filter(function (p) { return String(p.active).toUpperCase() !== 'FALSE'; })

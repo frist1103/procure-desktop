@@ -25,7 +25,7 @@ test('ทุกคำสั่งของหน้าโครงการไ�
 });
 test('ออฟไลน์และเซิร์ฟเวอร์รุ่นเก่าได้ข้อความที่บอกว่าต้องทำอะไร', async () => {
   const off = make(async () => { const e = new GatewayError('OFFLINE', 'x'); throw e; });
-  await assert.rejects(off.api.call('apiPlanOverview', []), /ต้องต่ออินเทอร์เน็ต/);
+  await assert.rejects(off.api.call('apiPlanOverview', []), /ต้องเชื่อมต่ออินเทอร์เน็ต/);
   const old = make(async () => { throw new GatewayError('UNKNOWN_ACTION', 'x'); });
   await assert.rejects(old.api.call('apiPlanOverview', []), /ยังไม่รับข้อมูลจากแผนงาน/);
 });

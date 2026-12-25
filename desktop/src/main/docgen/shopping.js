@@ -6,7 +6,7 @@
 const crypto = require('crypto');
 const JSZip = require('jszip');
 
-const FOLDER = 'ใช้ภายใน', KEY = 'SHOP', TITLE = 'ใบรายการไปซื้อ', NOTICE = 'เอกสารภายใน ไม่ใช่เอกสารราชการ';
+const FOLDER = 'ใช้ภายใน', KEY = 'SHOP', TITLE = 'บัญชีรายการจัดซื้อ', NOTICE = 'เอกสารใช้ภายใน ไม่ใช่เอกสารราชการ';
 const FONT = 'Leelawadee UI'; // มากับ Windows ทุกเครื่อง และเลขอารบิกไม่ถูกเปลี่ยนเป็นเลขไทย (รหัสรุ่นต้องอ่านตรง)
 const MON = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
 const s = (v) => (v === null || v === undefined ? '' : String(v).trim());
@@ -40,7 +40,7 @@ const par = (inner, o) => { o = o || {}; return '<w:p><w:pPr>' + (o.keep ? '<w:k
 const cell = (w, inner, o) => '<w:tc><w:tcPr><w:tcW w:w="' + w + '" w:type="dxa"/>' + ((o && o.fill) ? '<w:shd w:val="clear" w:color="auto" w:fill="' + o.fill + '"/>' : '') + '<w:vAlign w:val="center"/></w:tcPr>' + inner + '</w:tc>';
 const label = (t, v, w) => cell(w, par(run(t + ' ', { c: '555555', z: 18 }) + run(v || '........................................', { b: !!v })));
 
-const COLS = [['ที่', 480, 'center'], ['รายการ', 3700], ['ยี่ห้อ', 1700], ['รุ่นหรือสเปก', 2400], ['จำนวน', 820, 'right'], ['หน่วย', 850, 'center'], ['ราคาที่ตั้งไว้\nต่อหน่วย', 1250, 'right'], ['หมายเหตุ', 2098], ['ซื้อแล้ว', 800, 'center'], ['ราคาจริง\nต่อหน่วย', 1300]];
+const COLS = [['ที่', 480, 'center'], ['รายการ', 3700], ['ยี่ห้อ', 1700], ['รุ่นหรือคุณลักษณะ', 2400], ['จำนวน', 820, 'right'], ['หน่วย', 850, 'center'], ['ราคาประมาณการ\nต่อหน่วย', 1250, 'right'], ['หมายเหตุ', 2098], ['ซื้อแล้ว', 800, 'center'], ['ราคาจริง\nต่อหน่วย', 1300]];
 const WIDTH = COLS.reduce((t, c) => t + c[1], 0);
 const NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
 const XML = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
@@ -54,11 +54,11 @@ async function build(c, today) {
   const head = row(COLS.map((k) => cell(k[1], par(run(k[0], { b: 1, z: 18 }), { jc: 'center' }), { fill: 'E8F1F9' })).join(''), true);
   const body = c.items.map((i, x) => row([String(x + 1), i.name, i.brand, i.model, i.qty, i.unit, i.price, i.note, '☐', ''].map((v, k) => cell(COLS[k][1], par(run(v, { b: k === 1 || k === 2, z: k === 8 ? 26 : 20 }), { jc: COLS[k][2] }))).join(''))).join('');
   const L = Math.round(WIDTH * 0.6), R = WIDTH - L;
-  const info = table([L, R], false, '<w:tr>' + label('งาน', c.job, L) + label('เลขที่', c.no, R) + '</w:tr><w:tr>' + label('ใช้ในกิจกรรม', c.plan, L) + label('ผู้ต้องการ', c.who, R) + '</w:tr><w:tr>' + label('ร้าน', [c.vendor, c.place].filter(Boolean).join(' '), L) + label('โทร', c.phone, R) + '</w:tr>');
+  const info = table([L, R], false, '<w:tr>' + label('งาน', c.job, L) + label('เลขที่', c.no, R) + '</w:tr><w:tr>' + label('ใช้ในกิจกรรม', c.plan, L) + label('ผู้ต้องการ', c.who, R) + '</w:tr><w:tr>' + label('ร้านค้า', [c.vendor, c.place].filter(Boolean).join(' '), L) + label('โทร', c.phone, R) + '</w:tr>');
   const dots = '......................................';
   const doc = XML + '<w:document ' + NS + '><w:body>' + par(run(TITLE, { b: 1, z: 32 }), { after: 60 }) + info + par('', { after: 60 }) + table(COLS.map((k) => k[1]), true, head + body) +
-    par(run('รวม ' + c.items.length + ' รายการ ยอดที่ตั้งไว้ ', {}) + run(c.total + ' บาท', { b: 1 }) + run('     จ่ายจริง ' + dots + ' บาท', {}), { before: 160, after: 200, jc: 'right', keep: 1 }) +
-    par(run('ผู้ไปซื้อ ' + dots + '     วันที่ ' + dots, {}), { jc: 'right', keep: 1 }) +
+    par(run('รวม ' + c.items.length + ' รายการ ยอดประมาณการ ', {}) + run(c.total + ' บาท', { b: 1 }) + run('     จ่ายจริง ' + dots + ' บาท', {}), { before: 160, after: 200, jc: 'right', keep: 1 }) +
+    par(run('ผู้จัดซื้อ ' + dots + '     วันที่ ' + dots, {}), { jc: 'right', keep: 1 }) +
     '<w:sectPr><w:headerReference w:type="default" r:id="rId1"/><w:footerReference w:type="default" r:id="rId2"/><w:pgSz w:w="16838" w:h="11906" w:orient="landscape"/><w:pgMar w:top="1000" w:right="720" w:bottom="800" w:left="720" w:header="450" w:footer="400" w:gutter="0"/></w:sectPr></w:body></w:document>';
   const tabs = '<w:tabs><w:tab w:val="right" w:pos="' + WIDTH + '"/></w:tabs>';
   const header = XML + '<w:hdr ' + NS + '>' + par(run(NOTICE, { b: 1, c: 'B8261B' }) + '<w:r><w:tab/></w:r>' + run('พิมพ์เมื่อ ' + thDay(today), { z: 18, c: '555555' }), { tabs }) + '</w:hdr>';

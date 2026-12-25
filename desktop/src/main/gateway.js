@@ -32,7 +32,7 @@ class Gateway {
     this.url = String(opt.url || '').trim();
     this.timeoutMs = opt.timeoutMs || 60000;
     this.fetch = opt.fetch || globalThis.fetch;
-    if (!isGatewayUrl(this.url, opt.allowLocal)) throw new GatewayError('BAD_URL', 'ลิงก์ประตูต้องเป็นลิงก์ Apps Script ที่ลงท้ายด้วย /exec');
+    if (!isGatewayUrl(this.url, opt.allowLocal)) throw new GatewayError('BAD_URL', 'ลิงก์เชื่อมต่อต้องเป็นลิงก์ Apps Script ที่ลงท้ายด้วย /exec');
     this.token = '';
   }
 
@@ -52,7 +52,7 @@ class Gateway {
     let out;
     try { out = JSON.parse(text); } catch (e) {
       // Apps Script ตอบหน้า HTML เมื่อลิงก์ผิด/ถูกปิด/ต้องล็อกอิน Google
-      throw new GatewayError('BAD_RESPONSE', 'เซิร์ฟเวอร์ไม่ได้ตอบเป็นข้อมูลของระบบ (HTTP ' + (res && res.status) + ') — ตรวจลิงก์ประตู');
+      throw new GatewayError('BAD_RESPONSE', 'เซิร์ฟเวอร์ไม่ได้ตอบเป็นข้อมูลของระบบ (HTTP ' + (res && res.status) + ') ตรวจลิงก์เชื่อมต่อ');
     }
     if (!out || typeof out !== 'object') throw new GatewayError('BAD_RESPONSE', 'คำตอบของเซิร์ฟเวอร์ไม่ถูกต้อง');
     if (!out.ok) {

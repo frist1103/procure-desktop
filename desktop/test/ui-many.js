@@ -9,7 +9,7 @@ app.whenReady().then(async () => {
   const ms = (c, u) => js(`(async()=>{const t=performance.now();${c};for(let i=0;i<1200;i++){if(${u})break;await new Promise(r=>requestAnimationFrame(r))}return Math.round(performance.now()-t)})()`);
   try {
     await until("!document.getElementById('v-setup').classList.contains('hidden')", 's'); await js(`document.getElementById('s-url').value=${JSON.stringify(K.url)};document.getElementById('s-save').click()`); await until("!document.getElementById('v-login').classList.contains('hidden')", 'l');
-    T['ล็อกอินถึงหน้าแรก'] = await ms("document.getElementById('l-user').value='officer1';document.getElementById('l-pass').value='NewPass9999';document.getElementById('f-login').requestSubmit()", "document.querySelectorAll('#proc-list tr.p-card').length>=40"); await wait(1500); await shot('many');
+    T['เข้าสู่ระบบถึงหน้าแรก'] = await ms("document.getElementById('l-user').value='officer1';document.getElementById('l-pass').value='NewPass9999';document.getElementById('f-login').requestSubmit()", "document.querySelectorAll('#proc-list tr.p-card').length>=40"); await wait(1500); await shot('many');
     const id = await js("document.querySelectorAll('#proc-list tr.p-card')[20].dataset.id");
     T['เปิดงาน'] = await ms(`document.querySelector('tr[data-id="${id}"] .nm').click()`, `document.getElementById('act-main')&&ProcUI.isOpen('${id}')`);
     T['กลับหน้าแรก'] = await ms("document.getElementById('ed-back').click()", "document.querySelector('#proc-list tr.p-card').offsetParent");

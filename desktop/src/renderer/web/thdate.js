@@ -50,7 +50,7 @@
     txt.addEventListener('focus', function () { txt.select(); open(el, txt); });
     txt.addEventListener('click', function () { if (!pop) open(el, txt); });
     txt.addEventListener('input', function (e) { stop(e); var v = parse(txt.value); if (v && cur) { cur.y = +v.slice(0, 4); cur.m = +v.slice(5, 7) - 1; draw(); } });
-    txt.addEventListener('change', function (e) { stop(e); var v = parse(txt.value); if (v === null) { txt.classList.add('miss'); A.toast('อ่านวันที่ไม่ออก พิมพ์เป็น 24/12/2569', true); return; } set(el, txt, v); });
+    txt.addEventListener('change', function (e) { stop(e); var v = parse(txt.value); if (v === null) { txt.classList.add('miss'); A.toast('รูปแบบวันที่ไม่ถูกต้อง กรุณาพิมพ์ เช่น 24/12/2569', true); return; } set(el, txt, v); });
     txt.addEventListener('blur', close);
     txt.addEventListener('keydown', function (e) { if (e.key === 'Escape' && pop) { e.stopPropagation(); close(); } else if (e.key === 'Enter') { txt.dispatchEvent(new Event('change', { bubbles: true })); close(); } });
   }

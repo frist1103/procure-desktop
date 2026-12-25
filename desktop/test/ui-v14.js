@@ -13,11 +13,11 @@ app.whenReady().then(async () => {
   const top = async (t) => { if (!(await js(`!!document.querySelector('[data-tp=${t}].on')`))) await click(`[data-top=${t}]`); };
   try {
     await until("!document.getElementById('v-setup').classList.contains('hidden')", 'ตั้งค่า');
-    await js(`document.getElementById('s-url').value=${JSON.stringify(K.url)};document.getElementById('s-save').click()`); await until("!document.getElementById('v-login').classList.contains('hidden')", 'ล็อกอิน');
+    await js(`document.getElementById('s-url').value=${JSON.stringify(K.url)};document.getElementById('s-save').click()`); await until("!document.getElementById('v-login').classList.contains('hidden')", 'เข้าสู่ระบบ');
     await js("document.getElementById('l-user').value='officer1';document.getElementById('l-pass').value='NewPass9999';document.getElementById('f-login').requestSubmit()");
     await until("document.querySelectorAll('#proc-list tr.p-card').length>=5", 'หน้าแรก'); await wait(300);
     // รายการงาน: เวลา และเรียงตามหัวตาราง
-    ok(/\d+ ธ\.ค\. 69 \d\d:\d\d/.test(await T('#proc-list tr.p-card .tm')), 'รายการงานบอกเวลาแก้ล่าสุดเป็น พ.ศ.');
+    ok(/\d+ ธ\.ค\. 69 \d\d:\d\d/.test(await T('#proc-list tr.p-card .tm')), 'รายการงานบอกเวลาแก้ไขล่าสุดเป็น พ.ศ.');
     await click('[data-sort=created_at]'); const c1 = await js("[...document.querySelectorAll('#proc-list table')[0].querySelectorAll('tr.p-card td:nth-child(5)')].map(e=>e.innerText)"); await click('[data-sort=created_at]'); const c2 = await js("[...document.querySelectorAll('#proc-list table')[0].querySelectorAll('tr.p-card td:nth-child(5)')].map(e=>e.innerText)");
     ok(c1.length > 2 && c1.join() === c2.slice().reverse().join(), 'กดหัวตารางเรียงตามวันที่สร้าง กดซ้ำกลับด้าน'); await click('[data-sort=updated_at]');
     // หยิบของต่อเนื่อง
@@ -44,36 +44,31 @@ app.whenReady().then(async () => {
     await click('#ed-folder'); await until('true', ''); await wait(200); const dir = K.opened[K.opened.length - 1] || ''; ok(dir.startsWith(K.docRoot) && fs.existsSync(dir), 'เปิดโฟลเดอร์งานได้ทันทีหลังสร้าง: ' + path.basename(dir));
     fs.writeFileSync(path.join(dir, 'ใบเสนอราคา ร้านตัวอย่าง.jpg'), 'x');
     await js("document.getElementById('ed-mid').scrollTop=0"); await shot('job-new');
-    // ผู้เบิกตามประธาน TOR จนกว่าจะแก้เอง
+    // ผู้เบิกตามประธาน TOR จนกว่าจะแก้ไขเอง
     for (let i = 0; i < 3; i++) await pick(`input[data-cm="TOR"][data-i="${i}"]`, ['วิชัย', 'สมหญิง', 'มาลี'][i]);
     await click('[data-step="5"]'); await wait(150); await top('who');
     ok(/วิชัย/.test(await V('#f-requester')) && /ประธานกรรมการกำหนด TOR/.test(await T('#src-req')), 'ผู้เบิก = ประธานกรรมการกำหนด TOR'); ok(await V('#f-dept') === 'งานพัสดุ', 'กลุ่มงานมาจากกิจกรรม'); await shot('requester');
     await click('[data-step="1"]'); await top('tor'); await pick('input[data-cm="TOR"][data-i="0"]', 'อรทัย'); await click('[data-step="5"]'); await wait(150); await top('who');
     ok(/อรทัย/.test(await V('#f-requester')), 'เปลี่ยนประธาน ผู้เบิกเปลี่ยนตาม'); await press('ใช้เจ้าของโครงการ'); ok(/สมหญิง/.test(await V('#f-requester')), 'ทางลัดเลือกเจ้าของโครงการ');
     await click('[data-step="1"]'); await top('tor'); await pick('input[data-cm="TOR"][data-i="0"]', 'ประเสริฐ'); await wait(1300); ok(K.st.procs[id].proc.requester_id === 'P2', 'เลือกเองแล้ว เปลี่ยนประธานไม่ทับ');
-    // ทำเอกสาร แก้ แล้วทำใหม่ระหว่าง PDF ยังไม่เสร็จ
+    // จัดทำเอกสาร แก้ แล้วจัดทำใหม่ระหว่าง PDF ยังไม่เสร็จ
     await top('order'); await type('#f-tor_order_no', '112'); await wait(450);
     hold = {}; hold.p = new Promise((r) => { hold.open = r; });
-    await click('#act-main'); await until(act + ".textContent.includes('ไปขั้นขอซื้อ')", 'ทำเอกสารขั้น 1');
-    ok(/กำลังทำ PDF/.test(await T('#ed-rt')), 'แผงขวาบอกว่ากำลังทำ PDF'); await until("document.getElementById('stat-t').textContent.includes('ทำ PDF')", 'แถบสถานะ'); await wait(2700); await shot('job-pdf'); ok(/วินาที/.test(await T('#stat-t')), 'แถบสถานะบอกเวลาที่ใช้: ' + await T('#stat-t'));
-    await click('#stat-b'); await wait(300); ok(/กำลังทำ/.test(await T('#stat-log')) && /สร้างงาน/.test(await T('#stat-log')), 'กดดูบันทึกการทำงาน'); await shot('log'); await click('#stat-copy'); await wait(400); const cb = String(await require('electron').clipboard.readText()); ok(/รุ่น \d+\.\d+/.test(cb) && /ทำ Word/.test(cb) && /แรม/.test(cb), 'คัดลอกบันทึกได้: ' + cb.split('\n')[2]); await click('#stat-x');
+    await click('#act-main'); await until(act + ".textContent.includes('ไปยังขั้นขอซื้อ')", 'จัดทำเอกสารขั้น 1');
+    ok(/กำลังจัดทำ PDF/.test(await T('#ed-rt')), 'แผงขวาบอกว่ากำลังจัดทำ PDF'); await until("document.getElementById('stat-t').textContent.includes('จัดทำ PDF')", 'แถบสถานะ'); await wait(3800); await shot('job-pdf'); ok(/วินาที/.test(await T('#stat-t')), 'แถบสถานะบอกเวลาที่ใช้: ' + await T('#stat-t'));
+    await click('#stat-b'); await wait(300); ok(/กำลังทำ/.test(await T('#stat-log')) && /สร้างงาน/.test(await T('#stat-log')), 'กดดูบันทึกการทำงาน'); await shot('log'); await click('#stat-copy'); await wait(400); const cb = String(await require('electron').clipboard.readText()); ok(/รุ่น \d+\.\d+/.test(cb) && /จัดทำ Word/.test(cb) && /หน่วยความจำ/.test(cb), 'คัดลอกบันทึกได้: ' + cb.split('\n')[2]); await click('#stat-x');
     await top('what'); await type('#f-subject', 'กระดาษและอุปกรณ์สำนักงานค่ายวิชาการ'); await wait(1300);
-    ok(await js(act + ".textContent.includes('ทำเอกสารขั้นนี้ใหม่')") && /ก่อนแก้ข้อมูล/.test(await T('#ed-rt')), 'บอกว่าเอกสารเก่ากว่าข้อมูล'); await shot('job-stale');
-    await click('#act-main'); await until(act + ".textContent.includes('ไปขั้นขอซื้อ')", 'ทำใหม่ได้แม้ PDF เก่ายังไม่เสร็จ'); hold.open(); hold = null; await until("document.querySelectorAll('#ed-rt .doc-row a.btn').length>=6", 'PDF ครบ', 9000);
-    const f1 = await js("decodeURIComponent(document.querySelector('#ed-rt a.btn').href)"); ok(/ค่ายวิชาการ/.test(f1), 'ลิงก์ชี้ไปที่ฉบับใหม่ในโฟลเดอร์ชื่อใหม่'); ok(!/ก่อนแก้ข้อมูล/.test(await T('#ed-rt')), 'คำเตือนหายไปหลังทำใหม่');
+    ok(await js(act + ".textContent.includes('จัดทำเอกสารขั้นนี้ใหม่')") && /ก่อนแก้ไขข้อมูล/.test(await T('#ed-rt')), 'บอกว่าเอกสารเก่ากว่าข้อมูล'); await shot('job-stale');
+    await click('#act-main'); await until(act + ".textContent.includes('ไปยังขั้นขอซื้อ')", 'จัดทำใหม่ได้แม้ PDF เก่ายังไม่เสร็จ'); hold.open(); hold = null; await until("document.querySelectorAll('#ed-rt .doc-row a.btn').length>=6", 'PDF ครบ', 9000);
+    const f1 = await js("decodeURIComponent(document.querySelector('#ed-rt a.btn').href)"); ok(/ค่ายวิชาการ/.test(f1), 'ลิงก์ชี้ไปที่ฉบับใหม่ในโฟลเดอร์ชื่อใหม่'); ok(!/ก่อนแก้ไขข้อมูล/.test(await T('#ed-rt')), 'คำเตือนหายไปหลังจัดทำใหม่');
     await top('what'); await js("document.getElementById('ed-mid').scrollTop=0"); await shot('job-items'); ok(await js("document.getElementById('ed-hh').getBoundingClientRect().top<200"), 'เห็นว่าอยู่ขั้นไหนตลอด'); await click('[data-top=what]');
     // หน้าเอกสาร
-    await click('#main-nav [data-view=doc]'); await until("/ไฟล์/.test(document.getElementById('dc-n').textContent)&&!!document.querySelector('.docs .jb')", 'หน้าเอกสาร'); await wait(300);
-    await click('.docs .jb .nm'); await wait(100); ok(await js("document.querySelectorAll('.docs .on .fr').length===4"), 'กางงาน: เอกสาร 3 แบบ และไฟล์ที่วางเพิ่ม 1'); await shot('docs');
-    await type('#dc-q', 'ใบเสนอราคา'); await wait(250); ok(await js("document.querySelectorAll('.docs .jb').length===1&&document.querySelectorAll('.docs .fr').length===1"), 'ค้นชื่อไฟล์ เจอไฟล์เลยไม่ต้องกาง'); await shot('docs-find');
-    await js("document.querySelector('.docs .fr a').click()"); await wait(200); ok(/ใบเสนอราคา.*jpg$/.test(K.opened[K.opened.length - 1]), 'เปิดไฟล์ภาพได้');
-    await type('#dc-q', 'ไวท์บอร์ด'); await wait(250); ok(await js("document.querySelectorAll('.docs .jb').length===1"), 'ค้นด้วยชื่อพัสดุ'); await type('#dc-q', ''); await js("document.getElementById('dc-t').value='F03';document.getElementById('dc-t').dispatchEvent(new Event('change'))"); await wait(100); ok(await js("document.querySelectorAll('.docs .fr').length===1&&document.querySelector('.docs .fr').innerText.includes('ขอบเขต')"), 'กรองตามชนิดเอกสาร');
-    await click('.docs [data-fo]'); await wait(200); ok(fs.statSync(K.opened[K.opened.length - 1]).isDirectory(), 'เปิดโฟลเดอร์จากหน้าเอกสาร'); await click('#dc-root'); await wait(150); ok(K.opened[K.opened.length - 1] === K.docRoot, 'เปิดโฟลเดอร์เอกสารทั้งหมด');
-    await click('.docs [data-jo]'); await until(`window.ProcUI.isOpen('${id}')`, 'เปิดงานจากหน้าเอกสาร'); ok(true, 'เปิดงานจากหน้าเอกสาร');
+    await click('#main-nav [data-view=doc]'); await until("!!document.querySelector('#dx-m [data-i]')", 'หน้าเอกสาร'); await type('#dx-q', 'ใบเสนอราคา'); await until("/ใบเสนอราคา/.test(document.getElementById('dx-m').innerText)", 'ค้นชื่อไฟล์'); ok(true, 'ค้นชื่อไฟล์เจอ (ทดสอบละเอียดใน ui-v16)');
+    await click('#main-nav [data-view=proc]'); await until(`window.ProcUI.isOpen('${id}')`, 'กลับแฟ้มงาน');
     // ไฟล์หาย: บอกเป็นคำธรรมดา
     fs.rmSync(new URL(await js("document.querySelector('#ed-rt a.btn').href"))); await js("document.querySelector('#ed-rt a.btn').click()"); await wait(250); ok(/ไม่พบไฟล์นี้แล้ว/.test(await T('#toast')), 'ไฟล์ถูกลบไปแล้ว บอกให้รู้');
     // e-GP: คำ
-    await click('[data-step="3"]'); await top('egp'); ok(/ชื่องานที่ลงไว้ใน e-GP/.test(await T('#ed-body')) && /ใบสั่งซื้อข้อ 2/.test(await T('#ed-body')), 'คำอธิบายช่อง e-GP'); await shot('egp');
+    await click('[data-step="3"]'); await top('egp'); ok(/ชื่องานที่บันทึกไว้ใน e-GP/.test(await T('#ed-body')) && /ใบสั่งซื้อข้อ 2/.test(await T('#ed-body')), 'คำอธิบายช่อง e-GP'); await shot('egp');
     // เครื่องที่ส่งต่อแล้ว: ดูได้อย่างเดียว
     const rev = K.st.procs[id].proc.rev; await js("App.S.readOnly=true;window.ProcUI.relock()"); await wait(200);
     ok(await js("!document.getElementById('act-main')&&[...document.querySelectorAll('#ed-body input')].every(i=>i.disabled)"), 'ดูได้อย่างเดียว: ไม่มีปุ่มออกเลข ช่องแก้ไม่ได้'); await shot('readonly'); await wait(1200); ok(K.st.procs[id].proc.rev === rev, 'ไม่บันทึกเอง');

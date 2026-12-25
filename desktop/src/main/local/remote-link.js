@@ -14,11 +14,16 @@ const { Gateway, GatewayError } = require('../gateway');
 const PUSH_REPLACE = ['Procurement', 'ProcItem', 'ProcSpec', 'ProcCommittee', 'ProcQuote', 'ProcLog', 'NumberLog', 'Counter', 'Vendor', 'Department', 'ItemBrand', 'Project', 'ProjectBudget'];
 /** ใช้ร่วมกับเว็บ → ส่งเฉพาะแถว (เพิ่ม/แก้ตามคีย์ ไม่ลบ) */
 const PUSH_UPSERT = { OwnerWish: 'wish_id', ProjectInbox: 'inbox_id', ImportLog: 'run_id' };
+/**
+ * ทะเบียนพัสดุ (0.16): พี่พัสดุเพิ่ม/แก้ในเครื่อง ผู้ดูแลนำเข้าจากระบบเดิมบนเว็บ → ใช้ร่วมกัน ส่งเฉพาะแถวที่แก้ ไม่มีฝั่งไหนลบแถวของอีกฝั่ง
+ * ส่งได้เมื่อเว็บบอกว่ารับได้ (caps มี item_upsert) เว็บรุ่นเก่า = เก็บไว้รอส่ง ตารางอื่นส่งตามปกติ
+ */
+const ITEM_CAP = 'item_upsert';
 /** บัญชีโปรแกรม: เว็บเป็นที่จัดการบัญชี ส่วนรหัสผ่านที่เปลี่ยนในเครื่องส่งขึ้นไปเฉพาะคอลัมน์รหัส */
 const PUSH_COLS = { AppUsers: { key: 'username', cols: ['pw_hash', 'pw_salt', 'pw_iter', 'must_change', 'last_login', 'updated_at'] } };
 /** เว็บเป็นเจ้าของ → รับมาแทนทั้งตาราง */
-const PULL_REPLACE = ['Config', 'Users', 'Roles', 'Signers', 'Personnel', 'Category', 'Item', 'FormTemplate', 'NumberSeries', 'DocOutput'];
-const PULL_MERGE = ['AppUsers', 'OwnerWish', 'ProjectInbox'];
+const PULL_REPLACE = ['Config', 'Users', 'Roles', 'Signers', 'Personnel', 'Category', 'FormTemplate', 'NumberSeries', 'DocOutput'];
+const PULL_MERGE = ['AppUsers', 'OwnerWish', 'ProjectInbox', 'Item'];
 const PULL_EVERY_MS = 10 * 60 * 1000;
 const STALE_MS = 24 * 3600 * 1000;
 
@@ -31,7 +36,7 @@ class RemoteLink {
     this.file = path.join(opt.dataDir, 'remote.json');
     this.busy = false;
     this.gw = null;
-    this.st = Object.assign({ lastPush: '', lastPull: '', error: '', failingSince: 0, offline: false }, this._read().st || {});
+    this.st = Object.assign({ lastPush: '', lastPull: '', error: '', failingSince: 0, offline: false, caps: [] }, this._read().st || {});
   }
 
   _read() { try { return JSON.parse(fs.readFileSync(this.file, 'utf8')); } catch (e) { return {}; } }
@@ -74,7 +79,7 @@ class RemoteLink {
   async call(action, params) {
     const g = this._gw();
     if (!g) throw new GatewayError('OFFLINE', 'ยังไม่ได้ตั้งลิงก์ของเว็บ');
-    if (!g.token) throw new GatewayError('NO_LINK', 'ยังไม่ได้เชื่อมกับเว็บ — ล็อกอินอีกครั้งตอนมีอินเทอร์เน็ต');
+    if (!g.token) throw new GatewayError('NO_LINK', 'ยังไม่ได้เชื่อมกับเว็บ เข้าสู่ระบบอีกครั้งเมื่อมีอินเทอร์เน็ต');
     try { const r = await g.call(action, params); if (this.st.offline) this._set({ offline: false }); return r; } catch (e) {
       if (e.offline) this._set({ offline: true });
       if (e.sessionDead) this.forget();
@@ -84,7 +89,15 @@ class RemoteLink {
   }
 
   /** ส่งขึ้นเว็บทันที (ใช้ก่อนส่งเอกสารขึ้น Drive ซึ่งต้องมีงานบนเว็บก่อน) */
-  async pushNow() { return this.push(); }
+  async pushNow() { await this.pullForNewItems(); return this.push(); }
+
+  /** เพิ่มพัสดุใหม่ในเครื่อง: ดูของบนเว็บก่อนส่ง รหัสเดียวกันแต่คนละของจะได้ไม่ทับกัน */
+  async pullForNewItems() {
+    const w = this.o.main().itemWait();
+    if (!Object.keys(w).some((c) => w[c].isNew)) return false;
+    await this.pull();
+    return true;
+  }
 
   payload() {
     const main = this.o.main();
@@ -92,6 +105,13 @@ class RemoteLink {
     const tables = {}, sent = {};
     Object.keys(dirty).forEach((n) => {
       const t = main.tables().find((x) => x.name === n);
+      if (n === 'Item') {
+        if (this.st.caps.indexOf(ITEM_CAP) < 0) return; // เว็บยังรับไม่ได้: รอไว้ ไม่ทำให้ตารางอื่นค้าง
+        sent[n] = dirty[n];
+        const w = main.itemWait(), rows = main.rows(n).filter((r) => w[r.item_code]);
+        if (t && rows.length) tables[n] = { mode: 'upsert', key: 'item_code', cols: t.cols, rows: rows.map((r) => t.cols.map((c) => r[c])) };
+        return;
+      }
       sent[n] = dirty[n];
       if (!t) return;
       const rows = main.rows(n).map((r) => t.cols.map((c) => r[c]));
@@ -109,6 +129,7 @@ class RemoteLink {
     const main = this.o.main();
     if (!main || !Object.keys(main.pushDirty()).length) return { sent: 0 };
     const p = this.payload();
+    if (!Object.keys(p.tables).length && !Object.keys(p.sent).length) return { sent: 0 };
     if (!Object.keys(p.tables).length) { main.clearPush(p.sent); main.save(); return { sent: 0 }; }
     const send = () => this.call('push_rows', { device: p.device, tables: p.tables });
     const r = await (this.o.act ? this.o.act.run('push', 'ส่งสำเนาข้อมูลขึ้นเว็บ', send) : send());
@@ -120,8 +141,9 @@ class RemoteLink {
   async pull() {
     const main = this.o.main(), local = this.o.local();
     const get = () => this.call('export_all', { tables: PULL_REPLACE.concat(PULL_MERGE), device: main.meta('device_id', '') });
-    const r = await (this.o.act ? this.o.act.run('pull', 'รับข้อมูลที่แก้บนเว็บ', get) : get());
+    const r = await (this.o.act ? this.o.act.run('pull', 'รับข้อมูลที่แก้ไขบนเว็บ', get) : get());
     const T = (r.data && r.data.tables) || {};
+    this.st.caps = (r.data && Array.isArray(r.data.caps) && r.data.caps) || [];
     const write = {};
     PULL_REPLACE.forEach((n) => { if (T[n]) write[n] = { cols: T[n].cols, rows: toObjs(T[n]) }; });
     const merged = this.merge(main, T);
@@ -168,7 +190,45 @@ class RemoteLink {
       });
       if (changed || !t) out[n] = { cols, rows: cur };
     });
+    if (T.Item) { const m = this.mergeItems(main, T.Item, tableOf('Item')); if (m) out.Item = m; }
     return out;
+  }
+
+  /**
+   * ทะเบียนพัสดุ: แถวที่ไม่ได้รอส่งใช้ของเว็บ · แถวที่รอส่งใช้ของเครื่อง · แถวที่มีเฉพาะในเครื่องคงไว้
+   * รหัสชนกัน (เครื่องออกรหัสใหม่ ขณะที่เว็บนำเข้าของคนละอย่างด้วยรหัสเดียวกัน): รหัสเดิมเป็นของแถวในเครื่อง เพราะงานอ้างถึงแล้ว
+   * ส่วนของเว็บได้รหัสถัดไปพร้อมหมายเหตุ แล้วส่งกลับขึ้นไป — ไม่มีรายการไหนหาย
+   */
+  mergeItems(main, W, t) {
+    const cols = t ? t.cols.slice() : W.cols.slice();
+    W.cols.forEach((c) => { if (cols.indexOf(c) < 0) cols.push(c); });
+    const cur = main.rows('Item'), wait = main.itemWait(), by = {}, max = {};
+    const norm = (s) => String(s || '').replace(/\s+/g, ' ').trim().toLowerCase();
+    const seen = (code) => { const m = String(code).match(/^(.*-)(\d+)$/); if (m && !(max[m[1]] >= Number(m[2]))) max[m[1]] = Number(m[2]); };
+    cur.forEach((r, i) => { by[String(r.item_code)] = i; seen(r.item_code); });
+    const web = toObjs(W); web.forEach((w) => seen(w.item_code));
+    let changed = !t || cols.length !== t.cols.length;
+    const moved = new Map();
+    web.forEach((w) => {
+      const code = String(w.item_code || ''), at = by[code];
+      if (!code) return;
+      if (at === undefined) { cur.push(w); by[code] = cur.length - 1; changed = true; return; }
+      const l = cur[at], p = wait[code];
+      if (p) {
+        if (!p.isNew || norm(l.item_name) === norm(w.item_name)) return;
+        const m = code.match(/^(.*-)(\d+)$/); if (!m) return;
+        if (cur.some((r) => String(r.cat_code) === String(w.cat_code) && norm(r.item_name) === norm(w.item_name))) return; // ย้ายไว้แล้วรอบก่อน
+        max[m[1]] += 1;
+        const nc = m[1] + String(max[m[1]]).padStart(m[2].length, '0');
+        cur.push(Object.assign({}, w, { item_code: nc, note: [w.note, 'รหัสในบัญชีเดิม ' + code].filter(Boolean).join(' · ') }));
+        by[nc] = cur.length - 1; moved.set(nc, 'new'); changed = true;
+        return;
+      }
+      if (String(w.updated_at || '') < String(l.updated_at || '')) return; // ฉบับที่ดึงมาก่อนเครื่องส่งขึ้นไป
+      if (W.cols.some((c) => String(l[c] === undefined ? '' : l[c]) !== String(w[c]))) { cur[at] = Object.assign({}, l, w); changed = true; }
+    });
+    if (moved.size) main.markPush(['Item'], moved);
+    return changed ? { cols, rows: cur } : null;
   }
 
   /** รอบเบื้องหลัง (ทุก ~1 นาที): ส่งของที่ค้าง แล้วรับของจากเว็บทุก 10 นาที */
@@ -177,9 +237,15 @@ class RemoteLink {
     if (this.busy || !main || !this.linked()) return null;
     this.busy = true;
     try {
+      const fresh = await this.pullForNewItems();
       await this.push();
       const last = this.st.lastPull ? Date.parse(this.st.lastPull) : 0;
-      if (force || !last || this.now() - last >= PULL_EVERY_MS) await this.pull();
+      if (!fresh && (force || !last || this.now() - last >= PULL_EVERY_MS)) {
+        const could = this.st.caps.indexOf(ITEM_CAP) >= 0;
+        await this.pull();
+        if (!could && this.st.caps.indexOf(ITEM_CAP) >= 0) await this.push(); // เว็บเพิ่งรับทะเบียนพัสดุได้
+      }
+      await this.planning();
       return true;
     } catch (e) {
       const failing = this.st.failingSince || this.now();
@@ -188,9 +254,19 @@ class RemoteLink {
     } finally { this.busy = false; }
   }
 
+  /** ข้อมูลของงานแผนงาน: กล่องที่ส่งมาทาง API และชีตที่ดึงเองทุก 1 ชั่วโมง — มีปัญหาก็ไม่กระทบการส่งสำเนา */
+  async planning() {
+    const local = this.o.local(); if (!local || !local.planSync) return;
+    const P = local.planSync, tell = (r) => { if (r && (r.new || r.changed) && this.o.onPulled) this.o.onPulled(['Project']); };
+    try { tell(P.inbox()); } catch (e) { /* รอบหน้าลองใหม่ หน้าทะเบียนยังเปิดตรวจเองได้ */ }
+    if (!P.due(this.now())) return;
+    const go = () => P.pull((a, q) => this.call(a, q));
+    try { tell(await (this.o.act ? this.o.act.run('plan', 'ดึงข้อมูลจากชีตของแผนงาน', go, { quiet: true, done: (r) => [r.new ? 'ใหม่ ' + r.new : '', r.changed ? 'แก้ไข ' + r.changed : '', r.wait ? 'รอยืนยัน ' + r.wait : ''].filter(Boolean).join(' · ') }) : go())); } catch (e) { /* บอกสาเหตุไว้ที่หน้าทะเบียน */ }
+  }
+
   status() {
     const main = this.o.main();
-    const waiting = main ? Object.keys(main.pushDirty()).length : 0;
+    const waiting = main ? Object.keys(main.pushDirty()).filter((n) => n !== 'Item' || this.st.caps.indexOf(ITEM_CAP) >= 0).length : 0;
     const since = this.st.failingSince || 0;
     const stale = waiting > 0 && since > 0 && this.now() - since >= STALE_MS;
     return { linked: this.linked(), lastPush: this.st.lastPush, lastPull: this.st.lastPull, waiting, offline: this.st.offline, error: this.st.error,

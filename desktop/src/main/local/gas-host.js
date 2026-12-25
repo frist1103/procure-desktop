@@ -17,6 +17,7 @@ const GAS_FILES = [
   [path.join(__dirname, 'gas'), 'Numbering.js'],
   [path.join(__dirname, 'gas'), 'Procure.js'],
   [path.join(__dirname, 'gas'), 'Brand.js'],
+  [path.join(__dirname, 'gas'), 'Items.js'],
   [path.join(__dirname, 'gas'), 'Planning.js']
 ];
 const ROLES = ['admin', 'officer', 'head', 'finance', 'viewer'];
@@ -66,6 +67,7 @@ class GasHost {
     this.io = io;
     this.tables = {};
     this.changed = new Set();
+    this.touchedItems = new Map(); // รหัสพัสดุที่เพิ่ม/แก้ในคำสั่งนี้ → 'new' | 'edit' (ทะเบียนพัสดุส่งขึ้นเว็บเฉพาะแถวที่แก้)
     this.user = null;
     this.ctx = this._context();
   }
@@ -110,6 +112,7 @@ class GasHost {
       const r = { _row: t.rows.length + 2 };
       t.headers.forEach((h) => { r[h] = this.echo(h === 'updated_at' && st && !o.updated_at ? st : o[h], h); });
       t.rows.push(r);
+      if (name === 'Item') this.touchedItems.set(String(r.item_code), 'new');
     });
     this.changed.add(name);
   }
@@ -120,6 +123,7 @@ class GasHost {
     if (!r) throw new Error('ไม่พบแถว ' + rowNumber + ' ในตาราง ' + name);
     if (S.STAMP_TABLES.indexOf(name) >= 0 && t.headers.indexOf('updated_at') >= 0 && !Object.prototype.hasOwnProperty.call(patch, 'updated_at')) patch = Object.assign({}, patch, { updated_at: this.stamp() });
     t.headers.forEach((h) => { if (Object.prototype.hasOwnProperty.call(patch, h)) r[h] = this.echo(patch[h], h); });
+    if (name === 'Item' && !this.touchedItems.has(String(r.item_code))) this.touchedItems.set(String(r.item_code), 'edit');
     this.changed.add(name);
   }
 
@@ -206,7 +210,7 @@ class GasHost {
       currentEmail_: () => (h.user ? h.user.email : ''),
       hasRole_: (user, roles) => !!user && roles.some((r) => user.roles.indexOf(r) >= 0),
       requireRole_: (roles) => {
-        if (!h.user) throw errCode('NO_TOKEN', 'ต้องล็อกอินก่อน');
+        if (!h.user) throw errCode('NO_TOKEN', 'ต้องเข้าสู่ระบบก่อน');
         if (!roles.some((r) => h.user.roles.indexOf(r) >= 0)) throw new Error('บทบาทของคุณไม่มีสิทธิ์ทำรายการนี้');
         return h.user;
       },

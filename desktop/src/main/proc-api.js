@@ -11,7 +11,7 @@ const STAFF = ['officer', 'head', 'admin'];
 const r2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 const nz = (v) => !(v === null || v === undefined || String(v).trim() === '');
 const itemKey = (s) => String(s || '').replace(/\s+/g, ' ').trim().toLowerCase();
-const OFFLINE_CONFIRM = 'ตอนนี้ออฟไลน์ — บันทึกในเครื่องแล้ว งานนี้ขึ้น "รอออกเลข" ระบบจะยืนยันขั้นและออกเลขให้เองเมื่อกลับมาออนไลน์';
+const OFFLINE_CONFIRM = 'ขณะนี้ออฟไลน์ บันทึกในเครื่องแล้ว งานนี้ขึ้น "รอออกเลข" ระบบจะยืนยันขั้นและออกเลขให้เองเมื่อกลับมาออนไลน์';
 
 class ProcApi {
   constructor(client) { this.c = client; }
@@ -31,11 +31,12 @@ class ProcApi {
   pendingIds() { return new Set(this.store.outboxList().map((o) => o.proc_id)); }
 
   async call(name, args) {
-    if (!this.store) throw new GatewayError('NO_STORE', 'ยังไม่ได้ล็อกอิน');
-    if (/^api(ProcSave|ProcConfirm|ProcVoid|ProcSaveVendor|ProcAddDepartment|BrandSave|BrandActive|WishSave|WishCancel|PlanApply|PlanReject|PlanSetSheet)$/.test(name)) { const ro = this.c._readOnlyErr && this.c._readOnlyErr(); if (ro) throw ro; }
+    if (!this.store) throw new GatewayError('NO_STORE', 'ยังไม่ได้เข้าสู่ระบบ');
+    if (/^api(ProcSave|ProcConfirm|ProcVoid|ProcSaveVendor|ProcAddDepartment|BrandSave|BrandActive|ItemSave|ItemActive|WishSave|WishCancel|PlanApply|PlanReject|PlanSetSheet)$/.test(name)) { const ro = this.c._readOnlyErr && this.c._readOnlyErr(); if (ro) throw ro; }
     const fn = {
       apiProcMeta: () => this.store.get('meta', null),
       apiProcList: (fy, opt) => this.list(fy, opt || {}),
+      apiItemHistory: (code, name) => this.itemHistory(code, name),
       apiProcGet: (id, opt) => this.get(id, opt || {}),
       apiProcPriceHistory: () => this.priceHistory(),
       apiProcSave: (p) => this.save(p),
@@ -44,23 +45,24 @@ class ProcApi {
       apiProcLog: (id) => this.log(id),
       apiProcNextNo: (step, fy) => this.nextNo(step, fy),
       apiProcGenerate: (id, which) => {
-        if (!this.canWrite()) throw new GatewayError('FORBIDDEN', 'บัญชีนี้ออกเอกสารไม่ได้');
+        if (!this.canWrite()) throw new GatewayError('FORBIDDEN', 'บัญชีนี้จัดทำเอกสารไม่ได้');
         return this.c.docs.generate(id, which, this.realId(id));
       },
       apiProcStale: (id) => this.c.docs.staleForms(this.realId(id)),
-      apiDocIndex: () => this.c.docs.index(),
       apiProcUploadDocs: (id, keys) => {
         if (!this.canWrite()) throw new GatewayError('FORBIDDEN', 'บัญชีนี้ส่งเอกสารไม่ได้');
-        if (this.realId(id).charAt(0) === 'L') throw new GatewayError('FAILED', 'งานนี้ยังไม่ได้ส่งขึ้นเซิร์ฟเวอร์ — กดดึงข้อมูลให้ส่งก่อน แล้วค่อยส่งเอกสาร');
+        if (this.realId(id).charAt(0) === 'L') throw new GatewayError('FAILED', 'งานนี้ยังไม่ได้ส่งขึ้นเซิร์ฟเวอร์ กดดึงข้อมูลให้ส่งก่อน แล้วจึงส่งเอกสาร');
         return this.c.docs.upload(this.realId(id), keys || []);
       },
       apiProcAddDepartment: (d) => this.refWrite('dept_add', { dept: d }, 'เพิ่มหน่วยงานใหม่ทำในเว็บไปก่อน แล้วกด "ดึงข้อมูล" ในโปรแกรม'),
-      apiProcSaveVendor: (v) => this.refWrite('vendor_save', { vendor: v }, 'เพิ่ม/แก้ผู้ขายทำในเว็บไปก่อน แล้วกด "ดึงข้อมูล" ในโปรแกรม')
+      apiProcSaveVendor: (v) => this.refWrite('vendor_save', { vendor: v }, 'เพิ่ม/แก้ไขผู้ขายทำในเว็บไปก่อน แล้วกด "ดึงข้อมูล" ในโปรแกรม')
     }[name];
-    const plan = { apiPlanOverview: 'overview', apiPlanFile: 'file', apiPlanSheet: 'sheet', apiPlanInbox: 'inbox', apiPlanApply: 'apply', apiPlanReject: 'reject', apiPlanSetSheet: 'set_sheet', apiPlanExport: 'export' }[name];
+    const plan = { apiPlanOverview: 'overview', apiPlanFile: 'file', apiPlanSheet: 'sheet', apiPlanInbox: 'inbox', apiPlanApply: 'apply', apiPlanReject: 'reject', apiPlanSetSheet: 'set_sheet', apiPlanExport: 'export', apiPlanSync: 'sync', apiPlanDecide: 'decide', apiPlanAuto: 'auto' }[name];
     if (plan) return this.plan(plan, args || []);
     const brand = { apiBrandAll: 'all', apiBrandSave: 'save', apiBrandActive: 'active', apiWishSave: 'wish_save', apiWishCancel: 'wish_cancel' }[name];
     if (brand) return this.brand(brand, args || []);
+    const item = { apiItemAll: 'all', apiItemSave: 'save', apiItemActive: 'active' }[name];
+    if (item) return this.item(item, args || []);
     if (!fn) throw new GatewayError('NOT_YET', 'โปรแกรมยังไม่รองรับคำสั่ง ' + name);
     return fn.apply(this, args || []);
   }
@@ -86,13 +88,13 @@ class ProcApi {
   async plan(op, args) {
     let r;
     try { r = await this.c._guard(() => this.gw.call('plan', { op, args })); } catch (e) {
-      if (e.offline && this.local()) throw new GatewayError(e.code, op === 'sheet' ? 'ดึงจาก Google Sheet ต้องต่ออินเทอร์เน็ต (นำเข้าจากไฟล์ Excel ทำได้เลยโดยไม่ต้องใช้เน็ต)' : 'ส่วนนี้ต้องต่ออินเทอร์เน็ต');
-      if (e.offline) throw new GatewayError(e.code, 'หน้านี้ต้องต่ออินเทอร์เน็ต ส่วนการเลือกกิจกรรมในงานจัดซื้อใช้ข้อมูลในเครื่องได้ตามปกติ');
-      if (e.code === 'UNKNOWN_ACTION') throw new GatewayError(e.code, 'เซิร์ฟเวอร์รุ่นนี้ยังไม่รับข้อมูลจากแผนงาน — แจ้งผู้ดูแลระบบ');
+      if (e.offline && this.local()) throw new GatewayError(e.code, op === 'sheet' || op === 'sync' ? 'ดึงจาก Google Sheet ต้องเชื่อมต่ออินเทอร์เน็ต (นำเข้าจากไฟล์ Excel ทำได้โดยไม่ต้องใช้อินเทอร์เน็ต)' : 'ส่วนนี้ต้องเชื่อมต่ออินเทอร์เน็ต');
+      if (e.offline) throw new GatewayError(e.code, 'หน้านี้ต้องเชื่อมต่ออินเทอร์เน็ต ส่วนการเลือกกิจกรรมในงานจัดซื้อใช้ข้อมูลในเครื่องได้ตามปกติ');
+      if (e.code === 'UNKNOWN_ACTION') throw new GatewayError(e.code, 'เซิร์ฟเวอร์รุ่นนี้ยังไม่รับข้อมูลจากแผนงาน กรุณาแจ้งผู้ดูแลระบบ');
       throw e;
     }
-    if (['apply', 'reject'].includes(op) && this.local()) this.c.backupAfterSave('save');
-    if (op === 'apply') { try { await this.c.sync(); } catch (e) { /* บันทึกแล้ว รอบดึงข้อมูลถัดไปจะได้เอง */ } }
+    if (['apply', 'reject', 'sync', 'decide'].includes(op) && this.local()) this.c.backupAfterSave('save');
+    if (['apply', 'sync', 'decide'].includes(op)) { try { await this.c.sync(); } catch (e) { /* บันทึกแล้ว รอบดึงข้อมูลถัดไปจะได้เอง */ } }
     return r.data;
   }
 
@@ -105,13 +107,33 @@ class ProcApi {
       return r.data;
     } catch (e) {
       if (op === 'all' && e.offline) { const old = this.store.get('brand_all', null); if (old) return Object.assign({}, old, { canWrite: false, offline: true }); }
-      if (e.offline) throw new GatewayError(e.code, 'ส่วนนี้ต้องต่ออินเทอร์เน็ต');
-      if (e.code === 'UNKNOWN_ACTION') throw new GatewayError(e.code, 'เซิร์ฟเวอร์รุ่นนี้ยังไม่มีฐานยี่ห้อ — แจ้งผู้ดูแลระบบ');
+      if (e.offline) throw new GatewayError(e.code, 'ส่วนนี้ต้องเชื่อมต่ออินเทอร์เน็ต');
+      if (e.code === 'UNKNOWN_ACTION') throw new GatewayError(e.code, 'เซิร์ฟเวอร์รุ่นนี้ยังไม่มีฐานยี่ห้อ กรุณาแจ้งผู้ดูแลระบบ');
       throw e;
     }
   }
 
+  /** ทะเบียนพัสดุ: เครื่องเป็นตัวหลักทำได้โดยไม่ใช้เน็ต · บันทึกแล้วรายการเลือกพัสดุในงานเห็นทันที */
+  async item(op, args) {
+    if (!this.local()) throw new GatewayError('NOT_YET', 'ทะเบียนพัสดุใช้ได้เมื่อย้ายข้อมูลลงเครื่องแล้ว (ตั้งค่า > ข้อมูลในเครื่อง)');
+    const go = async () => (await this.gw.call('item', { op, args })).data;
+    if (op === 'all') return go();
+    const r = await go();
+    this.c.backupAfterSave('save');
+    await this.c.sync();
+    return r;
+  }
+
   // ---------- อ่าน (จากเครื่อง) ----------
+  /** การจัดซื้อทุกครั้งของพัสดุหนึ่งรายการ (รหัสตรงกัน หรือไม่มีรหัสแต่ชื่อตรงกัน) สำหรับหน้าข้อมูลพัสดุ */
+  itemHistory(code, name) {
+    const k = (s) => String(s === null || s === undefined ? '' : s).replace(/\s+/g, ' ').trim().toLowerCase(), c = String(code || ''), n = k(name), out = [];
+    this.store.allProcs().forEach((d) => (d.items || []).forEach((i) => {
+      if (!(c && String(i.item_code || '') === c) && !((!c || !i.item_code) && n && k(i.description) === n)) return;
+      out.push({ proc_id: d.proc.proc_id, description: i.description, qty: i.qty, unit: i.unit, unit_price: i.unit_price, brand: i.brand || '', model: i.model || '' });
+    }));
+    return out;
+  }
   list(fy, opt) {
     const vend = {};
     (this.ref().vendors || []).forEach((v) => { vend[v.vendor_id] = v.vendor_name + (v.branch ? ' สาขา ' + v.branch : ''); });
@@ -119,7 +141,7 @@ class ProcApi {
     const items = {};
     const rows = this.store.allProcs().map((d) => { items[d.proc.proc_id] = (d.items || []).map((i) => i.description).filter(Boolean).join(' ').slice(0, 400); return d.proc; }).filter((p) => !fy || String(p.fiscal_year) === String(fy) || !p.proc_no).map((p) => ({
       proc_id: p.proc_id, fiscal_year: p.fiscal_year, proc_no: p.proc_no, status: p.status,
-      subject: (pend.has(p.proc_id) ? '⏳ ' : '') + (p.subject || ''), vendor: vend[p.vendor_id] || '', total_amount: p.total_amount,
+      subject: (pend.has(p.proc_id) ? '⏳ ' : '') + (p.subject || ''), vendor: vend[p.vendor_id] || '', vendor_id: p.vendor_id || '', total_amount: p.total_amount,
       request_date: p.request_date, tor_memo_date: p.tor_memo_date, updated_at: p.updated_at, updated_by: p.updated_by, folder_id: p.folder_id,
       project_id: p.project_id, activity_name: p.activity_name, budget_amount: p.budget_amount, // ใช้คิดงบคงเหลือของกิจกรรม
       created_at: p.created_at, project_name: p.project_name, items_text: items[p.proc_id] || '' // ค้นด้วยชื่อของหรือโครงการ
@@ -129,7 +151,7 @@ class ProcApi {
 
   get(id, opt) {
     const d = this.store.getProc(this.realId(id));
-    if (!d) throw new GatewayError('NOT_FOUND', 'ไม่พบงานรหัส ' + id + ' ในเครื่อง — กด "ดึงข้อมูล" แล้วลองใหม่');
+    if (!d) throw new GatewayError('NOT_FOUND', 'ไม่พบงานรหัส ' + id + ' ในเครื่อง กด "ดึงข้อมูล" แล้วลองใหม่');
     const p = Object.assign({}, d.proc);
     const vendor = p.vendor_id ? (this.ref().vendors || []).find((v) => v.vendor_id === p.vendor_id) || null : null;
     const out = { proc: p, items: d.items || [], specs: d.specs || [], committees: d.committees || [], quotes: d.quotes || [], vendor,

@@ -54,10 +54,46 @@ async function loadRef() {
 A.refresh = () => loadRef().catch(() => {}); // หลังนำเข้ากิจกรรม โปรแกรมดึงข้อมูลให้แล้ว เหลือโหลดเข้าหน้าจอ
 
 // ---------- สลับหน้า: หน้าที่ออกไปยังอยู่ครบ (ที่เลื่อนไว้ ที่พิมพ์ค้างไว้) กลับมาเห็นทันที ----------
-let view = 'proc'; const PAGES = ['proc', 'doc', 'wish', 'reg'];
-function setView(v) {
-  const moved = v !== view || settingsOpen; view = v; settingsOpen = false; layout(); if (moved) { const p = $('page-' + v); window.FX.enter(v === 'proc' || v === 'doc' ? [...p.querySelectorAll('#ed-mid, #nw-r, .p-head')].find((x) => x.offsetParent) : p); } // ตารางยาวไม่ขยับทั้งแผ่น (กินแรม)
-  if (v === 'doc') window.DocUI.show(); else if (v === 'wish') window.BrandUI.show('wish'); else if (v === 'reg') window.RegUI.show(); else if (procShown) window.ProcUI.refresh();
+/** หน้าเอกสาร: มุมมองและโฟลเดอร์ที่ปักหมุดไว้ จำไว้ในเครื่องนี้ */
+window.__docPrefs = (p) => { if (!p) return S.settings.docPrefs || {}; S.settings.docPrefs = Object.assign({}, S.settings.docPrefs, p); run('saveSettings', { docPrefs: S.settings.docPrefs }).catch(() => {}); return S.settings.docPrefs; };
+let view = 'proc'; const PAGES = ['proc', 'doc', 'wish', 'reg', 'info', 'quick', 'db'];
+// ปุ่มย้อนกลับของทั้งโปรแกรม: จำหน้า แท็บ งาน และที่เลื่อนไว้ ก่อนไปหน้าใหม่ทุกครั้ง
+const BACK = []; let restoring = false; let marked = false;
+const boxOf = (v, s) => $(v === 'proc' ? 'proc-list' : v === 'reg' ? 'page-' + s : 'page-' + v);
+const place = () => { const v = settingsOpen ? 'set' : view, s = v === 'proc' ? window.ProcUI.place() : v === 'reg' ? window.RegUI.tab() : v === 'info' ? window.LinkUI.cur() : '', el = v === 'set' || (v === 'proc' && s !== 'home') ? null : boxOf(v, s); return { k: v + '|' + s, v, s, top: el ? el.scrollTop : 0 }; };
+A.mark = () => {
+  if (restoring || marked || S.screen !== 'main' || !procShown) return;
+  marked = true; setTimeout(() => { marked = false; drawBack(); }, 0); // ไปหน้าเดียวกันหลายจังหวะในคำสั่งเดียว นับครั้งเดียว
+  const p = place(); if (BACK.length && BACK[BACK.length - 1].k === p.k) BACK.pop();
+  BACK.push(p); if (BACK.length > 60) BACK.shift();
+};
+function drawBack() { const b = $('nav-back'); b.classList.toggle('hidden', S.screen !== 'main'); b.disabled = S.screen !== 'main' || !BACK.length || (BACK.length === 1 && BACK[0].k === place().k); }
+async function goBack() {
+  if (S.screen !== 'main') return; const now = place().k; let p = null;
+  while (BACK.length && (!p || p.k === now)) p = BACK.pop();
+  if (!p || p.k === now) return drawBack();
+  restoring = true;
+  try {
+    if (p.v === 'set') openSettings();
+    else {
+      if (p.v === 'reg') window.RegUI.go(p.s);
+      setView(p.v, p.v === 'info' ? { key: p.s, top: p.top } : undefined);
+      const w = p.v === 'proc' ? window.ProcUI.goPlace(p.s) : null; restoring = false; await w;
+      if (p.v !== 'info' && !(p.v === 'proc' && p.s !== 'home') && view === p.v) { const el = boxOf(p.v, p.s); if (el && el.scrollTop !== p.top) el.scrollTop = p.top; }
+    }
+  } finally { restoring = false; drawBack(); }
+}
+$('nav-back').onclick = goBack;
+document.addEventListener('mouseup', (e) => { if (e.button === 3) { e.preventDefault(); const d = $('dx-back'); if (view === 'doc' && !settingsOpen && d && !d.disabled) d.click(); else goBack(); } });
+A.goInfo = (key) => { const same = view === 'info' && !settingsOpen && window.LinkUI.cur() === key; if (!same) A.mark(); restoring = true; try { setView('info', { key }); } finally { restoring = false; } };
+/** ปักหมุดในหน้าทางลัด: จำไว้ในเครื่องนี้ */
+A.pins = () => S.settings.quickPins || [];
+A.pinned = (k) => A.pins().some((p) => p.k === k);
+A.pin = (k, n) => { const nm = window.LinkUI.name(k) || { n: n || k }; S.settings.quickPins = A.pinned(k) ? A.pins().filter((p) => p.k !== k) : A.pins().concat({ k, n: nm.n }).slice(-30); run('saveSettings', { quickPins: S.settings.quickPins }).catch(() => {}); return A.pinned(k); };
+function setView(v, o) {
+  if (v !== view || settingsOpen) A.mark();
+  const moved = v !== view || settingsOpen; view = v; settingsOpen = false; layout(); if (moved) { const p = $('page-' + v); window.FX.enter(v === 'proc' || v === 'doc' ? [...p.querySelectorAll('#ed-mid, #nw-r, .p-head, .dx-b')].find((x) => x.offsetParent) : p); } // ตารางยาวไม่ขยับทั้งแผ่น (กินแรม)
+  if (v === 'doc') window.DocUI.show(); else if (v === 'wish') window.BrandUI.show('wish'); else if (v === 'reg') window.RegUI.show(); else if (v === 'db') window.DbUI.show(); else if (v === 'info') window.LinkUI.show(o && o.key, o && o.top); else if (v === 'quick') window.QuickUI.show(); else if (procShown) window.ProcUI.refresh();
 }
 function layout() {
   const main = S.screen === 'main', scr = settingsOpen || S.screen === 'setup' ? 'setup' : S.screen === 'must_change' ? 'must' : S.screen;
@@ -65,13 +101,14 @@ function layout() {
   $('v-boot').hidden = true;
   document.body.classList.toggle('in-main', main);
   $('main-nav').classList.toggle('hidden', !main || !(S.user && (S.user.roles || []).some((r) => ['admin', 'officer', 'head', 'finance'].includes(r))));
+  const adm = !!(main && S.user && (S.user.roles || []).includes('admin')); $('main-nav').querySelector('[data-view=db]').hidden = !adm; if (view === 'db' && !adm) view = 'proc';
   $('btn-settings').classList.toggle('hidden', !S.screen || S.screen === 'setup' || S.screen === 'must_change');
   $('btn-settings').toggleAttribute('aria-current', settingsOpen);
   PAGES.forEach((p) => { $('page-' + p).hidden = p !== view; });
-  document.querySelectorAll('#main-nav button').forEach((b) => { if (b.dataset.view === view && !settingsOpen) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
+  document.querySelectorAll('#main-nav button').forEach((b) => { if (b.dataset.view === (view === 'info' ? 'reg' : view) && !settingsOpen) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
   // ครั้งแรกที่ยังไม่มีลิงก์ หรือเปิดจากหน้าล็อกอิน: เห็นเฉพาะที่ใช้ได้
   $('set-day').hidden = !main; $('adm-in').hidden = !main; $('adm-db').hidden = !main; $('adm-doc').hidden = !main;
-  $('stat').hidden = !main; if (!main) window.StatUI.close();
+  drawBack(); $('stat').hidden = !main; if (!main) window.StatUI.close();
   if (scr === 'setup' && !main) $('adm').open = true;
   $('set-h').textContent = S.screen === 'setup' ? 'ตั้งค่าครั้งแรก' : 'ตั้งค่า';
 }
@@ -89,7 +126,7 @@ async function showProc() {
   if (refBusy) return refBusy;
   refBusy = (async () => {
     const have = await loadRef();
-    if (!have) { if (!procShown) $('page-proc').innerHTML = '<p class="muted first">กำลังเตรียมข้อมูลครั้งแรกในเครื่องนี้ ใช้เวลาครู่เดียว</p>'; return; }
+    if (!have) { if (!procShown) $('page-proc').innerHTML = '<p class="muted first">กำลังเตรียมข้อมูลครั้งแรกในเครื่องนี้ ใช้เวลาสักครู่</p>'; return; }
     if (procShown) return window.ProcUI.refresh();
     procShown = true; $('page-proc').innerHTML = ''; await window.ProcUI.show(); window.BrandUI.load().catch(() => {});
   })().finally(() => { refBusy = null; });
@@ -99,8 +136,8 @@ async function showProc() {
 function render(s) {
   const was = S.screen; S = s;
   if (!booted && s.screen === 'setup' && s.settings.gatewayUrl) return; // ยังเปิดไม่เสร็จ
-  A.caps = { log: local(), addVendor: local(), addDept: local() };
-  const ro = !!s.readOnly && s.screen === 'main'; if (A.S.readOnly !== ro) { A.S.readOnly = ro; if (procShown) window.ProcUI.relock(); }
+  A.caps = { log: local(), addVendor: local(), addDept: local(), addItem: local() };
+  A.S.isLocal = local(); const ro = !!s.readOnly && s.screen === 'main'; if (A.S.readOnly !== ro) { A.S.readOnly = ro; if (procShown) window.ProcUI.relock(); }
   layout();
   $('envbar').classList.toggle('hidden', s.settings.env !== 'test'); window.FX.set(s.settings.fx !== false);
   $('who').textContent = s.user ? (s.user.display_name || s.user.username) : '';
@@ -112,7 +149,7 @@ function render(s) {
   $('oberr').classList.toggle('hidden', !errs.length);
   if (s.screen !== 'main') {
     if (s.error) showErr(s.error); else if (was !== s.screen) showErr('');
-    if (procShown) { procShown = false; window.ProcUI.reset(); window.DocUI.reset(); view = 'proc'; }
+    if (procShown) { procShown = false; window.ProcUI.reset(); window.DocUI.reset(); window.LinkUI.reset(); window.QuickUI.reset(); BACK.length = 0; view = 'proc'; }
     if (was !== s.screen && s.screen === 'login' && !settingsOpen) $('l-user').focus();
     return;
   }
@@ -123,11 +160,12 @@ function drawNet() {
   const main = S.screen === 'main';
   if (local()) {
     // ข้อมูลหลักอยู่ในเครื่อง: เว็บเป็นแค่ที่เก็บสำเนา บอกเฉพาะเวลาส่งสำเนา และเตือนเมื่อส่งไม่ได้นาน
-    $('net').textContent = S.lastPush ? 'ส่งสำเนาขึ้นเว็บล่าสุด' + when(S.lastPush) : S.remoteLinked === false ? 'ยังไม่ได้ส่งสำเนาขึ้นเว็บ (เข้าสู่ระบบอีกครั้งตอนมีเน็ต)' : '';
+    $('net').textContent = S.lastPush ? 'ส่งสำเนาขึ้นเว็บล่าสุด' + when(S.lastPush) : S.remoteLinked === false ? 'ยังไม่ได้ส่งสำเนาขึ้นเว็บ (เข้าสู่ระบบอีกครั้งเมื่อมีอินเทอร์เน็ต)' : '';
+    if (window.RegUI) window.RegUI.badge(S.planHold || 0);
     $('lastsync').textContent = ''; $('pending').textContent = S.pushWaiting ? '· มีงานรอส่งสำเนา' : ''; $('net-err').textContent = '';
-    $('btn-sync').textContent = 'ส่งสำเนาขึ้นเว็บตอนนี้';
+    $('btn-sync').textContent = 'ส่งสำเนาขึ้นเว็บทันที';
     const bkOld = S.lastBackup && Date.now() - new Date(S.lastBackup) > 3 * 864e5;
-    const msg = S.readOnly ? 'กำลังส่งต่อเครื่องหลัก เครื่องนี้หยุดบันทึกงานและออกเลขไว้ก่อน จะยืนยันกับเว็บเองเมื่อมีเน็ต' : S.pushStale ? 'ส่งสำเนาข้อมูลขึ้นเว็บไม่ได้มา ' + (S.pushStaleDays || 1) + ' วันแล้ว ข้อมูลยังอยู่ครบในเครื่องนี้ ต่อเน็ตแล้วกดส่งสำเนา หรือแจ้งผู้ดูแลระบบ'
+    const msg = S.readOnly ? 'กำลังส่งต่อเครื่องหลัก เครื่องนี้หยุดบันทึกงานและออกเลขไว้ก่อน จะยืนยันกับเว็บเองเมื่อมีอินเทอร์เน็ต' : S.pushStale ? 'ส่งสำเนาข้อมูลขึ้นเว็บไม่ได้มา ' + (S.pushStaleDays || 1) + ' วันแล้ว ข้อมูลยังอยู่ครบในเครื่องนี้ เชื่อมต่ออินเทอร์เน็ตแล้วกดส่งสำเนา หรือแจ้งผู้ดูแลระบบ'
       : bkOld ? 'ยังไม่ได้สำรองข้อมูลมาหลายวัน กดสำรองได้ที่ ตั้งค่า > ข้อมูลในเครื่อง' : '';
     $('stale').classList.toggle('hidden', !main || !msg); $('stale-msg').textContent = msg; $('stale-btn').hidden = !S.pushStale;
     $('mig').classList.add('hidden');
@@ -137,8 +175,8 @@ function drawNet() {
   $('stale').classList.toggle('hidden', !main || !ro); $('stale-btn').hidden = true;
   if (ro) $('stale-msg').textContent = 'เครื่องนี้ส่งต่อเครื่องหลักไปเครื่องอื่นแล้ว ดูข้อมูลได้อย่างเดียว';
   $('mig').classList.toggle('hidden', !main || !S.migrateOffer || !!S.pending);
-  $('net').textContent = S.online === false ? 'ติดต่อเว็บไม่ได้ตอนนี้' : S.online ? 'ติดต่อเว็บได้' : '';
-  $('lastsync').textContent = S.syncing ? '· กำลังแลกข้อมูล' : S.lastSync ? '· แลกข้อมูลล่าสุด' + when(S.lastSync) : '';
+  $('net').textContent = S.online === false ? 'ติดต่อเว็บไม่ได้ขณะนี้' : S.online ? 'ติดต่อเว็บได้' : '';
+  $('lastsync').textContent = S.syncing ? '· กำลังรับส่งข้อมูล' : S.lastSync ? '· รับส่งข้อมูลล่าสุด' + when(S.lastSync) : '';
   $('pending').textContent = S.pending ? '· รอส่งขึ้นเว็บ ' + S.pending + ' รายการ' : '';
   $('net-err').textContent = main ? S.error || '' : '';
 }
@@ -146,7 +184,11 @@ $('stale-btn').onclick = () => btnBusy($('stale-btn'), 'กำลังส่ง
 $('mig-btn').onclick = () => { openSettings(); $('adm').open = true; setTimeout(() => { $('adm').scrollIntoView(); if (!$('m-migrate').classList.contains('hidden')) $('m-migrate').click(); }, 300); };
 
 // ---------- ตั้งค่า ----------
+/** จากทางลัด: เปิดตั้งค่าตรงหัวข้อนั้นแล้วสั่งให้ เห็นผลข้างปุ่ม */
+A.settingsDo = (id, click) => { openSettings(); const b = $(id), d = b.closest('details'); if (d) d.open = true; b.scrollIntoView({ block: 'center' }); if (click !== false) b.click(); else b.focus(); };
+A.setView = (v) => setView(v);
 function openSettings() {
+  if (!settingsOpen) A.mark();
   settingsOpen = true;
   $('s-url').value = S.settings.gatewayUrl || ''; $('s-device').value = S.settings.deviceName || ''; $('s-clear').checked = !!S.settings.clearOnLogout; $('bk-msg').textContent = '';
   $('s-fx').checked = S.settings.fx !== false; layout(); window.FX.enter($('v-setup'));
@@ -164,7 +206,7 @@ async function showMainInfo(msg) {
     $('bk-status').textContent = b.count ? 'ล่าสุด ' + thTimeLocal(String(b.last.at).replace(' ', 'T')) + ' · มีสำเนา ' + b.count + ' ชุดในเครื่องนี้' : 'ยังไม่มีสำเนาสำรอง';
     $('m-status').textContent = (m.migrated
       ? 'ย้ายข้อมูลลงเครื่องแล้วเมื่อ ' + thTimeLocal(m.migrated_at) + ' · ' + m.tables.length + ' ตาราง ' + m.total_rows + ' แถว · ' + (m.ok ? 'จำนวนแถวตรงกับเซิร์ฟเวอร์ทุกตาราง' : 'มีตารางที่จำนวนแถวไม่ตรง')
-      : 'ยังไม่ได้ย้ายข้อมูลลงเครื่อง (จนกว่าจะย้าย งานยังบันทึกผ่านเว็บ และต้องมีเน็ต)');
+      : 'ยังไม่ได้ย้ายข้อมูลลงเครื่อง (จนกว่าจะย้าย งานยังบันทึกผ่านเว็บ และต้องมีอินเทอร์เน็ต)');
     let h = '';
     if (m.migrated) {
       const bad = m.tables.filter((t) => !t.ok);
@@ -183,26 +225,26 @@ async function showMainInfo(msg) {
   } catch (e) { $('m-status').textContent = e.message; }
 }
 $('m-migrate').onclick = async () => {
-  if (!confirm('ย้ายข้อมูลทั้งหมดลงเครื่องนี้?\n\n• หลังย้าย เครื่องนี้เป็นที่เก็บข้อมูลหลัก ทำงาน ออกเลข และเข้าสู่ระบบได้แม้ไม่มีเน็ต\n• เว็บจะหยุดออกเลขเอง เพื่อไม่ให้เลขซ้ำกับเครื่องนี้ และรับสำเนาจากเครื่องเมื่อมีเน็ต\n• งานที่ยังรอส่งต้องส่งให้ครบก่อน · ทำครั้งเดียว ใช้เวลาไม่ถึงนาที')) return;
+  if (!confirm('ย้ายข้อมูลทั้งหมดลงเครื่องนี้?\n\n• หลังย้าย เครื่องนี้เป็นที่เก็บข้อมูลหลัก ทำงาน ออกเลข และเข้าสู่ระบบได้แม้ไม่มีอินเทอร์เน็ต\n• เว็บจะหยุดออกเลขเอง เพื่อไม่ให้เลขซ้ำกับเครื่องนี้ และรับสำเนาจากเครื่องเมื่อมีอินเทอร์เน็ต\n• งานที่ยังรอส่งต้องส่งให้ครบก่อน · ทำครั้งเดียว ใช้เวลาไม่ถึงนาที')) return;
   let msg = '';
   await btnBusy($('m-migrate'), 'กำลังย้ายข้อมูล…', async () => {
-    try { const r = await run('mainMigrate'); msg = r.verify.ok ? 'ย้ายเสร็จ จำนวนแถวตรงกับเซิร์ฟเวอร์ทุกตาราง และสำรองไว้แล้ว ตอนนี้ทำงานในเครื่องได้โดยไม่ต้องมีเน็ต · ไฟล์ Word/PDF ที่ทำไว้ที่เครื่องเดิมไม่ได้ย้ายมาด้วย ถ้าต้องการ คัดลอกโฟลเดอร์เอกสารของเครื่องเดิมมาไว้ที่ ' + (r.docRoot || docRootNow) + ' หรือกดทำเอกสารใหม่จากงานก็ได้' : 'ย้ายเสร็จ แต่มีตารางที่จำนวนแถวไม่ตรง — ดูตารางด้านบน'; $('m-force').classList.add('hidden'); S = await run('state'); render(S); }
+    try { const r = await run('mainMigrate'); msg = r.verify.ok ? 'ย้ายเสร็จ จำนวนแถวตรงกับเซิร์ฟเวอร์ทุกตาราง และสำรองไว้แล้ว ขณะนี้ทำงานในเครื่องได้โดยไม่ต้องมีอินเทอร์เน็ต · ไฟล์ Word/PDF ที่ทำไว้ที่เครื่องเดิมไม่ได้ย้ายมาด้วย หากต้องการ คัดลอกโฟลเดอร์เอกสารของเครื่องเดิมมาไว้ที่ ' + (r.docRoot || docRootNow) + ' หรือกดจัดทำเอกสารใหม่จากงานก็ได้' : 'ย้ายเสร็จ แต่มีตารางที่จำนวนแถวไม่ตรง โปรดดูตารางด้านบน'; $('m-force').classList.add('hidden'); S = await run('state'); render(S); }
     catch (e) { msg = 'ย้ายไม่สำเร็จ: ' + e.message; $('m-force').classList.toggle('hidden', !/เครื่องอื่นเป็นเครื่องหลัก|CLAIMED/.test(e.message)); }
   });
   showMainInfo(msg);
 };
 let docRootNow = '';
 $('m-hand').onclick = async () => {
-  if (!confirm('ส่งต่อเครื่องหลักไปเครื่องอื่น?\n\n• ส่งสำเนาทั้งหมดขึ้นเว็บก่อน ถ้าส่งไม่ครบจะไม่ส่งต่อ และเครื่องนี้ทำงานได้ตามเดิม\n• ส่งต่อแล้ว เครื่องนี้ดูข้อมูลได้อย่างเดียว ออกเลขไม่ได้ (กันเลขซ้ำ)\n• จากนั้นไปกด "ย้ายข้อมูลลงเครื่องนี้" ที่เครื่องใหม่ด้วยบัญชีผู้ดูแล\n• ไฟล์ Word/PDF อยู่ที่ ' + docRootNow + ' ถ้าต้องการไฟล์เดิมที่เครื่องใหม่ ให้คัดลอกโฟลเดอร์นี้ไปเอง')) return;
+  if (!confirm('ส่งต่อเครื่องหลักไปเครื่องอื่น?\n\n• ส่งสำเนาทั้งหมดขึ้นเว็บก่อน หากส่งไม่ครบจะไม่ส่งต่อ และเครื่องนี้ทำงานได้ตามเดิม\n• ส่งต่อแล้ว เครื่องนี้ดูข้อมูลได้อย่างเดียว ออกเลขไม่ได้ (กันเลขซ้ำ)\n• จากนั้นกด "ย้ายข้อมูลลงเครื่องนี้" ที่เครื่องใหม่ด้วยบัญชีผู้ดูแล\n• ไฟล์ Word/PDF อยู่ที่ ' + docRootNow + ' หากต้องการไฟล์เดิมที่เครื่องใหม่ ให้คัดลอกโฟลเดอร์นี้ไปเอง')) return;
   let msg = '';
   await btnBusy($('m-hand'), 'กำลังส่งสำเนาและส่งต่อ…', async () => {
-    try { await flush(); const r = await run('mainHandover'); msg = 'ส่งต่อแล้ว ไปกด "ย้ายข้อมูลลงเครื่องนี้" ที่เครื่องใหม่ได้เลย · โฟลเดอร์เอกสารของเครื่องนี้: ' + (r.docRoot || docRootNow); }
+    try { await flush(); const r = await run('mainHandover'); msg = 'ส่งต่อแล้ว กด "ย้ายข้อมูลลงเครื่องนี้" ที่เครื่องใหม่ได้ · โฟลเดอร์เอกสารของเครื่องนี้: ' + (r.docRoot || docRootNow); }
     catch (e) { msg = e.message; }
   });
   S = await run('state'); if (S.screen !== 'main') settingsOpen = false; render(S); if (S.screen === 'main') showMainInfo(msg);
 };
 $('m-force').onclick = async () => {
-  if (!confirm('ปลดเครื่องหลักเดิม ใช้เฉพาะเมื่อเครื่องเดิมเสียจนเปิดไม่ได้\n\n• งานที่เครื่องเดิมทำไว้แต่ยังไม่ได้ส่งขึ้นเว็บ จะไม่ตามมาที่เครื่องนี้\n• ถ้าเครื่องเดิมกลับมาต่อเน็ต จะล็อกตัวเองเป็นดูอย่างเดียว แต่ถ้าไม่เคยต่อเน็ตเลย ยังออกเลขได้ ห้ามใช้เครื่องเดิมทำงานต่อ\n\nปลด แล้วย้ายข้อมูลลงเครื่องนี้ต่อเลย?')) return;
+  if (!confirm('ปลดเครื่องหลักเดิม ใช้เฉพาะเมื่อเครื่องเดิมชำรุดจนเปิดไม่ได้\n\n• งานที่เครื่องเดิมทำไว้แต่ยังไม่ได้ส่งขึ้นเว็บ จะไม่ตามมาที่เครื่องนี้\n• หากเครื่องเดิมกลับมาเชื่อมต่ออินเทอร์เน็ต จะล็อกตัวเองเป็นดูอย่างเดียว แต่ถ้าไม่เคยเชื่อมต่ออินเทอร์เน็ตอีก จะยังออกเลขได้ ห้ามใช้เครื่องเดิมทำงานต่อ\n\nปลด แล้วย้ายข้อมูลลงเครื่องนี้ทันที?')) return;
   await btnBusy($('m-force'), 'กำลังปลด…', async () => { try { await run('mainForceRelease'); $('m-force').classList.add('hidden'); $('m-migrate').click(); } catch (e) { showMainInfo('ปลดไม่สำเร็จ: ' + e.message); } });
 };
 $('m-backup').onclick = async () => {
@@ -256,16 +298,25 @@ $('f-rec').onsubmit = (e) => {
 };
 $('btn-rec').onclick = () => btnBusy($('btn-rec'), 'กำลังออกรหัส…', async () => {
   const r = await run('recoveryCodeNew'), code = typeof r === 'string' ? r : r.code;
-  await window.ProcUI.modal({ title: 'รหัสกู้คืนของบัญชีนี้', html: '<p>จดหรือพิมพ์เก็บไว้ในที่ปลอดภัย ใช้ตั้งรหัสผ่านใหม่เมื่อลืม รหัสนี้แสดงครั้งเดียว และรหัสเดิมใช้ไม่ได้แล้ว</p><p class="code">' + A.esc(code) + '</p>', buttons: [{ label: 'จดแล้ว', value: true, cls: 'primary' }] });
+  await window.ProcUI.modal({ title: 'รหัสกู้คืนของบัญชีนี้', html: '<p>จดหรือพิมพ์เก็บไว้ในที่ปลอดภัย ใช้ตั้งรหัสผ่านใหม่เมื่อลืม รหัสนี้แสดงครั้งเดียว และรหัสเดิมใช้ไม่ได้แล้ว</p><p class="code">' + A.esc(code) + '</p>', buttons: [{ label: 'จดบันทึกแล้ว', value: true, cls: 'primary' }] });
   S = await run('state'); drawRecover();
 });
-$('btn-sync').onclick = () => btnBusy($('btn-sync'), local() ? 'กำลังส่งสำเนา…' : 'กำลังแลกข้อมูล…', async () => { await flush(); await run('sync', { full: false, push: local() }); S = await run('state'); drawNet(); });
+$('btn-sync').onclick = () => btnBusy($('btn-sync'), local() ? 'กำลังส่งสำเนา…' : 'กำลังรับส่งข้อมูล…', async () => { await flush(); await run('sync', { full: false, push: local() }); S = await run('state'); drawNet(); });
 $('btn-logout').onclick = () => btnBusy($('btn-logout'), 'กำลังออก…', async () => {
-  if (await run('docActive').catch(() => 0)) throw new Error('กำลังทำเอกสารอยู่ รอให้เสร็จก่อนแล้วค่อยออกจากระบบ');
-  if (!(await flush())) throw new Error('ยังบันทึกงานที่แก้ไว้ไม่ได้ จึงยังไม่ออกจากระบบ');
+  if (await run('docActive').catch(() => 0)) throw new Error('กำลังจัดทำเอกสารอยู่ รอให้เสร็จก่อนแล้วจึงออกจากระบบ');
+  if (!(await flush())) throw new Error('ยังบันทึกงานที่แก้ไขไว้ไม่ได้ จึงยังไม่ออกจากระบบ');
   settingsOpen = false; render(await run('logout'));
 });
 $('oberr-btn').onclick = () => btnBusy($('oberr-btn'), 'กำลังใช้ฉบับจากเซิร์ฟเวอร์…', () => run('discardErrors'));
+// คีย์ลัดของทั้งโปรแกรม (ใช้ตำแหน่งปุ่ม จึงได้ผลทั้งแป้นไทยและอังกฤษ)
+document.addEventListener('keydown', (e) => {
+  if (S.screen !== 'main' || document.querySelector('.modal-bg')) return;
+  if (e.altKey && !e.ctrlKey && e.key === 'ArrowLeft' && !(view === 'doc' && !settingsOpen)) { e.preventDefault(); return goBack(); }
+  if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || $('main-nav').classList.contains('hidden')) return;
+  const go = { KeyK: 'quick', Digit1: 'proc', Digit2: 'doc', Digit3: 'wish', Digit4: 'reg' }[e.code];
+  if (go) { e.preventDefault(); setView(go); }
+  else if (e.code === 'KeyN' && window.ProcUI.canNew()) { e.preventDefault(); setView('proc'); window.ProcUI.newJob(); }
+});
 document.addEventListener('keydown', (e) => { if (e.key === 'F5' && S.screen === 'main') { e.preventDefault(); if (!$('btn-sync').disabled) $('btn-sync').click(); } });
 setInterval(() => { if (S.screen === 'main') { drawSaved(); drawNet(); } }, 60000);
 // หลังบันทึก/ยืนยัน: อัปเดตเวลาสำรองและจำนวนงานรอส่ง
@@ -278,11 +329,11 @@ function renderUpdate(u) {
   $('upd').classList.toggle('hidden', !ready); $('upd').dataset.v = u.version || '';
   $('upd-msg').textContent = ready ? 'มีโปรแกรมรุ่น ' + u.version + ' พร้อมติดตั้ง ใช้เวลาไม่กี่วินาที ข้อมูลไม่หาย' : '';
   $('s-ver').textContent = u.current || '';
-  $('s-upd-msg').textContent = { checking: 'กำลังตรวจ', latest: 'เป็นรุ่นล่าสุดแล้ว', downloading: 'กำลังดาวน์โหลดรุ่น ' + u.version + ' ' + u.percent + '%', ready: 'รุ่น ' + u.version + ' พร้อมติดตั้ง จะติดตั้งให้ตอนปิดโปรแกรม', offline: 'ตรวจรุ่นใหม่ไม่ได้ เพราะเครื่องนี้ไม่มีเน็ตตอนนี้ จะลองใหม่เอง', error: /INTERNET|network|ENOTFOUND|ERR_/i.test(u.message || '') ? 'ตรวจรุ่นใหม่ไม่ได้ เพราะเครื่องนี้ไม่มีเน็ตตอนนี้' : u.message, dev: u.message }[u.status] || '';
+  $('s-upd-msg').textContent = { checking: 'กำลังตรวจ', latest: 'เป็นรุ่นล่าสุดแล้ว', downloading: 'กำลังดาวน์โหลดรุ่น ' + u.version + ' ' + u.percent + '%', ready: 'รุ่น ' + u.version + ' พร้อมติดตั้ง จะติดตั้งให้เมื่อปิดโปรแกรม', offline: 'ตรวจสอบรุ่นใหม่ไม่ได้ เนื่องจากเครื่องนี้ไม่มีอินเทอร์เน็ตขณะนี้ จะลองใหม่โดยอัตโนมัติ', error: /INTERNET|network|ENOTFOUND|ERR_/i.test(u.message || '') ? 'ตรวจสอบรุ่นใหม่ไม่ได้ เนื่องจากเครื่องนี้ไม่มีอินเทอร์เน็ตขณะนี้' : u.message, dev: u.message }[u.status] || '';
 }
 $('upd-btn').onclick = () => btnBusy($('upd-btn'), 'กำลังติดตั้ง…', async () => {
-  if (Notes.active()) throw new Error('กำลังทำเอกสารอยู่ รอให้เสร็จก่อนแล้วค่อยติดตั้ง');
-  if (!(await flush())) throw new Error('ยังบันทึกงานที่แก้ไว้ไม่ได้ จึงยังไม่ติดตั้ง');
+  if (Notes.active()) throw new Error('กำลังจัดทำเอกสารอยู่ รอให้เสร็จก่อนแล้วจึงติดตั้ง');
+  if (!(await flush())) throw new Error('ยังบันทึกงานที่แก้ไขไว้ไม่ได้ จึงยังไม่ติดตั้ง');
   await run('updateInstall');
 });
 $('upd-later').onclick = () => { laterVersion = $('upd').dataset.v; $('upd').classList.add('hidden'); };
@@ -295,20 +346,20 @@ run('updateState').then(renderUpdate).catch(() => {});
 const Notes = (() => {
   const working = {}; const cards = {}; // id → { el, job, timer, hover, open }
   const esc = A.esc;
-  const STEP = { 1: 'ขั้นที่ 1', 2: 'ขั้นที่ 2', 3: 'ขั้นที่ 3', 4: 'ขั้นที่ 4', 5: 'ขั้นที่ 5', all: 'รวมเล่มทั้งชุด', shop: 'ใบรายการไปซื้อ' };
+  const STEP = { 1: 'ขั้นที่ 1', 2: 'ขั้นที่ 2', 3: 'ขั้นที่ 3', 4: 'ขั้นที่ 4', 5: 'ขั้นที่ 5', all: 'รวมเล่มทั้งชุด', shop: 'บัญชีรายการจัดซื้อ' };
   /** ข้อความของระบบเครื่อง → บอกว่าต้องทำอะไร */
   function plainErr(m) {
     m = String(m || '');
-    if (/EBUSY|EPERM|EACCES|locked/i.test(m)) return 'ไฟล์เดิมยังเปิดอยู่ใน Word ปิดไฟล์นั้น แล้วกดทำเอกสารอีกครั้ง';
-    if (/ENOSPC/i.test(m)) return 'พื้นที่ในเครื่องเต็ม ลบไฟล์ที่ไม่ใช้ แล้วกดทำเอกสารอีกครั้ง';
+    if (/EBUSY|EPERM|EACCES|locked/i.test(m)) return 'ไฟล์เดิมยังเปิดอยู่ใน Word ปิดไฟล์นั้น แล้วกดจัดทำเอกสารอีกครั้ง';
+    if (/ENOSPC/i.test(m)) return 'พื้นที่ในเครื่องเต็ม ลบไฟล์ที่ไม่ใช้ แล้วกดจัดทำเอกสารอีกครั้ง';
     if (/ENOENT/i.test(m)) return 'หาโฟลเดอร์เก็บเอกสารไม่พบ ตรวจที่ตั้งค่า หัวข้อเอกสาร';
     return m;
   }
   function head(j) {
-    if (j.phase === 'working') return ['⏳', 'กำลังทำเอกสาร…', 'ใช้งานต่อได้เลย เสร็จแล้วจะแจ้งตรงนี้'];
-    if (j.phase === 'word-ready') return ['📄', 'ไฟล์ Word พร้อมแล้ว', 'กำลังทำ PDF' + (j.pdfAll ? ' ได้ ' + (j.pdfDone || 0) + ' จาก ' + j.pdfAll + ' ไฟล์' : ' ต่อเบื้องหลัง…')];
+    if (j.phase === 'working') return ['⏳', 'กำลังจัดทำเอกสาร…', 'ใช้งานต่อได้ เสร็จแล้วจะแจ้งตรงนี้'];
+    if (j.phase === 'word-ready') return ['📄', 'ไฟล์ Word พร้อมแล้ว', 'กำลังจัดทำ PDF' + (j.pdfAll ? ' ได้ ' + (j.pdfDone || 0) + ' จาก ' + j.pdfAll + ' ไฟล์' : ' ต่อเบื้องหลัง…')];
     if (j.phase === 'done') return ['✓', 'เอกสารพร้อมแล้ว', j.note];
-    return ['⚠', 'ทำเอกสารไม่สำเร็จ', plainErr(j.error)];
+    return ['⚠', 'จัดทำเอกสารไม่สำเร็จ', plainErr(j.error)];
   }
   function fileList(j) {
     const li = (j.files || []).map((f) => '<li><a target="_blank" href="' + esc(f.url) + '">' + esc(f.name) + '</a>' + (f.pdf_url ? ' · <a target="_blank" href="' + esc(f.pdf_url) + '">PDF</a>' : '') + '</li>');

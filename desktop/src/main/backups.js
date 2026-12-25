@@ -8,7 +8,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const KEEP = 30;
+const KEEP = 30, KEEP_DB = 15;
 const DAILY_REASONS = ['sync'];
 
 function stamp(d) {
@@ -55,7 +55,9 @@ class Backups {
   }
 
   prune() {
-    this.list().slice(this.keep).forEach((b) => { fs.rmSync(path.join(this.dir, b.name), { recursive: true, force: true }); });
+    // สำเนาก่อนแก้ในหน้าฐานข้อมูล (แก้หลายช่องติดกัน = หลายชุด) นับแยก ไม่เบียดสำเนาของงานประจำ
+    const all = this.list(), db = all.filter((b) => b.reason === 'db-edit');
+    all.filter((b) => b.reason !== 'db-edit').slice(this.keep).concat(db.slice(KEEP_DB)).forEach((b) => { fs.rmSync(path.join(this.dir, b.name), { recursive: true, force: true }); });
   }
 
   /** หาไฟล์ชื่อนี้จากชุดใหม่สุดที่ผ่าน ok(buf) — คืน { buf, backup } หรือ null */

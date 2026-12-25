@@ -50,7 +50,7 @@ test('อัปเดตโปรแกรมแล้วดึงทุกง�
   } finally { c.shutdown(); await m.close(); }
 });
 
-test('ทั้งเส้นทางในโปรแกรม: บันทึกผู้กำหนด TOR 1, 3 และ 5 คน แล้วออกเอกสาร ได้แถวตามจำนวนคน', async () => {
+test('ทั้งเส้นทางในโปรแกรม: บันทึกผู้กำหนด TOR 1, 3 และ 5 คน แล้วจัดทำเอกสาร ได้แถวตามจำนวนคน', async () => {
   const JSZip = require('jszip');
   const { assets, makeTemplate } = require('./fixtures/doc-assets');
   const m = createMock(); m.st.users.officer1.must_change = false;

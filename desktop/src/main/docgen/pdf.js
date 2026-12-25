@@ -41,7 +41,7 @@ Write-Output (ConvertTo-Json -Compress -Depth 4 -InputObject @{ results = @($out
 /** jobs: [{src, dst}] → {ok, noWord, results:[{src, ok, error}]} */
 function convert(jobs, opt) {
   opt = opt || {};
-  if ((opt.platform || process.platform) !== 'win32') return Promise.resolve({ ok: false, noWord: true, results: [], error: 'ทำ PDF ได้เฉพาะบน Windows ที่มี Word' });
+  if ((opt.platform || process.platform) !== 'win32') return Promise.resolve({ ok: false, noWord: true, results: [], error: 'จัดทำ PDF ได้เฉพาะบน Windows ที่มี Word' });
   if (!jobs.length) return Promise.resolve({ ok: true, results: [] });
   const listFile = path.join(os.tmpdir(), 'procure-pdf-' + process.pid + '-' + Date.now() + '.json');
   fs.writeFileSync(listFile, '\ufeff' + JSON.stringify(jobs.map((j, i) => ({ i, src: j.src, dst: j.dst }))), 'utf8');
@@ -56,12 +56,12 @@ function convert(jobs, opt) {
         for (let i = lines.length - 1; i >= 0 && !r; i--) { try { const x = JSON.parse(lines[i]); if (x && typeof x === 'object') r = x; } catch (e) { /* ไม่ใช่ JSON */ } }
         const detail = ['stdout: ' + String(stdout || '').slice(-4000), 'stderr: ' + String(stderr || '').slice(-4000), err ? 'exit: ' + (err.killed ? 'timeout' : err.code) : ''].join('\n');
         if (r && r.error === 'NO_WORD') return resolve({ ok: false, noWord: true, results: [], error: 'ไม่พบ Microsoft Word ในเครื่องนี้', detail: (r.detail || '') + '\n' + detail });
-        if (!r) return resolve({ ok: false, results: [], error: err && err.killed ? 'Word ใช้เวลานานเกินไป' : 'Word ทำ PDF ไม่สำเร็จ', detail });
+        if (!r) return resolve({ ok: false, results: [], error: err && err.killed ? 'Word ใช้เวลานานเกินไป' : 'Word จัดทำ PDF ไม่สำเร็จ', detail });
         let results = r.results || [];
         if (!Array.isArray(results)) results = [results];
         results = results.map((x) => Object.assign({}, x, { src: (jobs[Number(x.i)] || {}).src }));
         const bad = results.filter((x) => !x.ok);
-        resolve({ ok: !bad.length, results, error: bad.length ? 'Word ทำ PDF ไม่สำเร็จ' : '', detail: bad.length ? bad.map((x) => x.src + ': ' + x.error).join('\n') + '\n' + detail : '' });
+        resolve({ ok: !bad.length, results, error: bad.length ? 'Word จัดทำ PDF ไม่สำเร็จ' : '', detail: bad.length ? bad.map((x) => x.src + ': ' + x.error).join('\n') + '\n' + detail : '' });
       });
   });
 }

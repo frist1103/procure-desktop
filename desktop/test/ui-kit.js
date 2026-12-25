@@ -8,11 +8,11 @@ module.exports.kit = async (boot, seed, OUT, size, opt) => {
   opt = opt || {};
   const m = createMock(), url = await m.listen(); await seed(m.st);
   const dir = opt.dir || fs.mkdtempSync(path.join(os.tmpdir(), 'w-')), docRoot = opt.docRoot || fs.mkdtempSync(path.join(os.tmpdir(), 'wd-'));
-  const opened = []; const win = boot({ openPath: async (p) => { opened.push(p); return ''; }, dataDir: dir, secretBox: box, allowLocal: true, docRoot, pdf: { convert: opt.pdf || (async (j) => { await wait(900); j.forEach((x) => fs.writeFileSync(x.dst, 'PDF')); return { ok: true, results: j.map((x) => ({ src: x.src, ok: true })) }; }) } });
+  const opened = [], revealed = [], clipped = []; const win = boot({ openPath: async (p) => { opened.push(p); return ''; }, reveal: (p) => revealed.push(p), downloads: dir, clip: async (f) => { clipped.push(f); }, dataDir: dir, secretBox: box, allowLocal: true, docRoot, pdf: { convert: opt.pdf || (async (j) => { await wait(900); j.forEach((x) => fs.writeFileSync(x.dst, 'PDF')); return { ok: true, results: j.map((x) => ({ src: x.src, ok: true })) }; }) } });
   win.setContentSize(...(size || [1366, 700]));
   const errs = []; win.webContents.on('console-message', (e) => { const t = e.message || ''; if (/error|Uncaught/i.test(t + e.level) && !/Security Warning/.test(t)) errs.push(t + ' @' + String(e.sourceId).split('/').pop() + ':' + e.lineNumber); });
   const js = (c) => win.webContents.executeJavaScript(c);
-  const J = JSON.stringify, K = { m, url, st: m.st, win, js, wait, errs, dir, docRoot, opened, click_n: 0, field_n: 0, scroll: 0, n: 0 };
+  const J = JSON.stringify, K = { m, url, st: m.st, win, js, wait, errs, dir, docRoot, opened, revealed, clipped, click_n: 0, field_n: 0, scroll: 0, n: 0 };
   K.until = async (c, l, ms) => { for (let i = 0; i < (ms || 8000) / 50; i++) { if (await js(c)) return; await wait(50); } throw new Error('รอไม่ถึง: ' + l); };
   K.shot = async (name) => { if (!OUT) return; await wait(320); const i = await win.webContents.capturePage(); fs.writeFileSync(path.join(OUT, String(++K.n).padStart(2, '0') + '-' + name + '.png'), i.toPNG()); };
   // เลื่อนเท่าที่จำเป็นให้เห็นเป้าหมายทั้งอัน แล้วบวกระยะ (หน่วยเป็นพิกเซล)

@@ -161,7 +161,7 @@ async function generate(data, templates, opt) {
   const ctx = g.buildDocContext(data);
   const list = templates.filter(t => !opt.forms || !opt.forms.length || opt.forms.indexOf(t.form_key) >= 0)
     .sort((a, b) => String(a.form_key) < String(b.form_key) ? -1 : 1);
-  if (!list.length) throw new Error('ยังไม่มีแม่แบบเอกสารในเครื่อง กดซิงก์ก่อน');
+  if (!list.length) throw new Error('ยังไม่มีแม่แบบเอกสารในเครื่อง กรุณากด "ดึงข้อมูล" ก่อน');
   const folder = procFolder(opt.root, data.proc, opt.env, opt.known);
   const pre = prefix(data.proc, opt.env);
   const files = [], bodies = [];

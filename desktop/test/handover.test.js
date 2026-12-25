@@ -1,5 +1,5 @@
 'use strict';
-/** รุ่น 0.13: ส่งต่อเครื่องหลัก — ข้อมูลไม่หาย เลขไม่ซ้ำ ไม่ต้องแก้ Config เอง (ข้อมูลสมมติทั้งหมด) */
+/** รุ่น 0.13: ส่งต่อเครื่องหลัก ข้อมูลไม่หาย เลขไม่ซ้ำ ไม่ต้องแก้ Config เอง (ข้อมูลสมมติทั้งหมด) */
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
@@ -32,7 +32,7 @@ async function newJob(c, subject) {
 }
 const close = (...cs) => cs.forEach((c) => { try { c.shutdown(); } catch (e) { /* ปิดแล้ว */ } });
 
-test('ส่งสำเนาไม่ครบหรือเน็ตหลุด: ไม่ส่งต่อ เครื่องเดิมยังเป็นเครื่องหลักและทำงานต่อได้', async () => {
+test('ส่งสำเนาไม่ครบหรืออินเทอร์เน็ตขัดข้อง: ไม่ส่งต่อ เครื่องเดิมยังเป็นเครื่องหลักและทำงานต่อได้', async () => {
   const { m, a } = await setup();
   try {
     await a.procCall('apiProcSave', [JOB('งานก่อนส่งต่อ')]);
@@ -89,7 +89,7 @@ test('ส่งต่อแล้ว: เครื่องเดิมดูไ
   } finally { close(a, a2 || a, b || a); await m.close(); }
 });
 
-test('เครื่องเดิมเสีย: ผู้ดูแลปลดจากเครื่องใหม่ได้ และเมื่อเครื่องเดิมกลับมาต่อเน็ต ล็อกตัวเองเป็นดูอย่างเดียว', async () => {
+test('เครื่องเดิมเสีย: ผู้ดูแลปลดจากเครื่องใหม่ได้ และเมื่อเครื่องเดิมกลับมาเชื่อมต่ออินเทอร์เน็ต ล็อกตัวเองเป็นดูอย่างเดียว', async () => {
   const { m, url, a } = await setup();
   let b;
   try {
@@ -97,7 +97,7 @@ test('เครื่องเดิมเสีย: ผู้ดูแลปล
     await assert.rejects(b.migrateAll(), (e) => e.code === 'CLAIMED');
     const f = await b.forceRelease(); assert.ok(f.forced);
     await b.migrateAll(); assert.strictEqual(b.isLocal(), true);
-    // เครื่องเดิมยังไม่รู้ (ไม่มีเน็ตตอนปลด) — พอมีงานส่งขึ้นเว็บ เว็บตอบว่าไม่ใช่เครื่องหลัก
+    // เครื่องเดิมยังไม่รู้ (ไม่มีอินเทอร์เน็ตตอนปลด) พอมีงานส่งขึ้นเว็บ เว็บตอบว่าไม่ใช่เครื่องหลัก
     await a.procCall('apiProcSave', [JOB('งานค้างที่เครื่องเดิม')]);
     await a.heartbeat();
     assert.strictEqual(a.isLocal(), false); assert.strictEqual(a.getState().screen, 'login');
@@ -106,7 +106,7 @@ test('เครื่องเดิมเสีย: ผู้ดูแลปล
   } finally { close(a, b || a); await m.close(); }
 });
 
-test('คำตอบหายกลางทางหลังเว็บปลดแล้ว: เครื่องเดิมหยุดบันทึกไว้ก่อน แล้วยืนยันเองเมื่อมีเน็ต', async () => {
+test('คำตอบหายกลางทางหลังเว็บปลดแล้ว: เครื่องเดิมหยุดบันทึกไว้ก่อน แล้วยืนยันเองเมื่อมีอินเทอร์เน็ต', async () => {
   const { m, a } = await setup();
   try {
     m.st.dropAfterRelease = true;

@@ -1,5 +1,5 @@
 'use strict';
-/** หน่วยความจำของโปรแกรม (ทุกโปรเซสของ Electron รวมกัน) ข้อมูลสมมติ 400 งาน เครื่องเป็นตัวหลัก · รัน: electron test/mem-probe.js · ไม่รวม Word ที่เปิดทำ PDF */
+/** หน่วยความจำของโปรแกรม (ทุกโปรเซสของ Electron รวมกัน) ข้อมูลสมมติ 400 งาน เครื่องเป็นเครื่องหลัก · รัน: electron test/mem-probe.js · ไม่รวม Word ที่เปิดจัดทำ PDF */
 process.env.PROCURE_MAIN = 'lib';
 const { app } = require('electron');
 if (process.env.MEM_GPU === 'off') app.disableHardwareAcceleration();
@@ -11,7 +11,7 @@ app.whenReady().then(async () => {
   const { js, until, wait, click } = K; const R = {};
   const settle = async () => { await wait(2500); await js('window.gc&&gc();1').catch(() => {}); await wait(500); return mem(); };
   try {
-    R['เปิดโปรแกรม (ยังไม่ล็อกอิน)'] = await settle();
+    R['เปิดโปรแกรม (ยังไม่เข้าสู่ระบบ)'] = await settle();
     await until("!document.getElementById('v-setup').classList.contains('hidden')", 's'); await js(`document.getElementById('s-url').value=${JSON.stringify(K.url)};document.getElementById('s-save').click()`); await until("!document.getElementById('v-login').classList.contains('hidden')", 'l');
     await js("document.getElementById('l-user').value='officer1';document.getElementById('l-pass').value='NewPass9999';document.getElementById('f-login').requestSubmit()");
     await until("document.querySelectorAll('#proc-list tr.p-card').length>=40", 'home', 20000);
@@ -26,7 +26,7 @@ app.whenReady().then(async () => {
     const t0 = Date.now();
     for (const id of done.slice(0, 3)) for (const w of [1, 2, 3, 4, 5]) await js(`window.api.proc('apiProcGenerate',[${JSON.stringify(id)},${w}]).then(r=>1)`);
     for (let i = 0; i < 200 && (await js('window.api.docActive().then(r=>r.data)')); i++) await wait(200);
-    R['ทำเอกสารครบชุด 3 งาน (15 ครั้ง)'] = await settle(); R['_doc_ms'] = Date.now() - t0;
+    R['จัดทำเอกสารครบชุด 3 งาน (15 ครั้ง)'] = await settle(); R['_doc_ms'] = Date.now() - t0;
     console.log('MEM', JSON.stringify(R));
   } catch (e) { console.log('FAIL', e.message, K.errs.join('|')); }
   await K.m.close(); app.exit(0);

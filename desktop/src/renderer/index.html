@@ -13,15 +13,16 @@
 <body>
 <div id="busybar" class="busybar" hidden aria-hidden="true"></div>
 <header class="shell-top">
-  <div class="brand">จัดซื้อพัสดุ <span id="envbar" class="envbar hidden" title="ข้อมูลในนี้เป็นข้อมูลทดสอบ">สนามทดสอบ</span></div>
-  <nav id="main-nav" class="mnav hidden"><button data-view="proc" aria-current="page">งานจัดซื้อ</button><button data-view="doc">เอกสาร</button><button data-view="wish">คำขอจากครู<i id="wish-n" hidden></i></button><button data-view="reg">ทะเบียน</button></nav>
+  <div class="brand">จัดซื้อพัสดุ <span id="envbar" class="envbar hidden" title="ข้อมูลในระบบนี้เป็นข้อมูลทดสอบ">ระบบทดสอบ</span></div>
+  <button id="nav-back" class="bk1 hidden" title="ย้อนกลับไปหน้าก่อน (Alt+ลูกศรซ้าย)" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>ย้อนกลับ</button>
+  <nav id="main-nav" class="mnav hidden"><button data-view="proc" aria-current="page">งานจัดซื้อ</button><button data-view="doc">เอกสาร</button><button data-view="wish">คำขอจากครู<i id="wish-n" hidden></i></button><button data-view="reg">ทะเบียน<i id="reg-n" hidden></i></button><button data-view="quick" title="Ctrl+K">ทางลัด</button><button data-view="db" hidden>ฐานข้อมูล</button></nav>
   <div class="right"><span id="sv" role="status"></span><button id="btn-settings" class="sbtn hidden">ตั้งค่า</button></div>
 </header>
-<div id="upd" class="sbanner info hidden"><span id="upd-msg"></span> <button id="upd-btn" class="sbtn primary">ติดตั้งตอนนี้</button><button id="upd-later" class="sbtn">ไว้ตอนปิดโปรแกรม</button></div>
+<div id="upd" class="sbanner info hidden"><span id="upd-msg"></span> <button id="upd-btn" class="sbtn primary">ติดตั้งทันที</button><button id="upd-later" class="sbtn">ติดตั้งเมื่อปิดโปรแกรม</button></div>
 <div id="warn" class="sbanner warn hidden"></div>
-<div id="mig" class="sbanner info hidden"><span>ขั้นสุดท้ายของการตั้งเครื่องนี้: ย้ายข้อมูลทั้งหมดลงเครื่อง แล้วโปรแกรมจะทำงานได้แม้ไม่มีเน็ต</span> <button id="mig-btn" class="sbtn">ย้ายข้อมูลลงเครื่องนี้</button></div>
-<div id="stale" class="sbanner warn hidden"><span id="stale-msg"></span> <button id="stale-btn" class="sbtn">ส่งสำเนาตอนนี้</button></div>
-<div id="oberr" class="sbanner err hidden"><span id="oberr-msg"></span> <button id="oberr-btn" class="sbtn">ทิ้งรายการที่ส่งไม่ได้ แล้วใช้ฉบับจากเซิร์ฟเวอร์</button></div>
+<div id="mig" class="sbanner info hidden"><span>ขั้นสุดท้ายของการตั้งเครื่องนี้: ย้ายข้อมูลทั้งหมดลงเครื่อง แล้วโปรแกรมจะทำงานได้แม้ไม่มีอินเทอร์เน็ต</span> <button id="mig-btn" class="sbtn">ย้ายข้อมูลลงเครื่องนี้</button></div>
+<div id="stale" class="sbanner warn hidden"><span id="stale-msg"></span> <button id="stale-btn" class="sbtn">ส่งสำเนาทันที</button></div>
+<div id="oberr" class="sbanner err hidden"><span id="oberr-msg"></span> <button id="oberr-btn" class="sbtn">ยกเลิกรายการที่ส่งไม่ได้ แล้วใช้ฉบับจากเซิร์ฟเวอร์</button></div>
 <div id="err" class="sbanner err hidden" role="alert"></div>
 
 <div class="shell-body">
@@ -33,16 +34,16 @@
       <section>
         <h3>เอกสาร</h3>
         <p>เก็บไว้ที่ <b id="d-root"></b></p>
-        <div class="row"><button id="d-open" class="sbtn">เปิดโฟลเดอร์</button><button id="d-choose" class="sbtn">เปลี่ยนที่เก็บ</button><label class="check"><input type="checkbox" id="d-pdf"> ทำไฟล์ PDF ให้ด้วย (ใช้ Microsoft Word ในเครื่อง)</label></div>
+        <div class="row"><button id="d-open" class="sbtn">เปิดโฟลเดอร์</button><button id="d-choose" class="sbtn">เปลี่ยนที่จัดเก็บ</button><label class="check"><input type="checkbox" id="d-pdf"> จัดทำไฟล์ PDF ด้วย (ใช้ Microsoft Word ในเครื่อง)</label></div>
       </section>
       <section>
         <h3>สำรองข้อมูล</h3>
         <p id="bk-status">กำลังอ่าน</p>
-        <div class="row"><button id="m-backup" class="sbtn">สำรองตอนนี้</button><button id="m-open" class="sbtn">เปิดโฟลเดอร์สำรอง</button><span id="bk-msg" class="muted small" role="status"></span></div>
+        <div class="row"><button id="m-backup" class="sbtn">สำรองทันที</button><button id="m-open" class="sbtn">เปิดโฟลเดอร์สำรอง</button><span id="bk-msg" class="muted small" role="status"></span></div>
       </section>
       <section>
         <h3>บัญชี</h3>
-        <p>ใช้อยู่ในชื่อ <b id="who"></b></p>
+        <p>เข้าใช้งานในชื่อ <b id="who"></b></p>
         <div class="row"><button id="btn-pass" class="sbtn" aria-expanded="false">เปลี่ยนรหัสผ่าน</button><button id="btn-logout" class="sbtn">ออกจากระบบ</button></div>
         <form id="f-pass" class="mini-form" hidden>
           <label>รหัสผ่านเดิม<input id="c-old" type="password" autocomplete="current-password" required></label>
@@ -50,23 +51,23 @@
           <label>พิมพ์รหัสใหม่อีกครั้ง<input id="c-new2" type="password" autocomplete="new-password" minlength="8" required></label>
           <button class="sbtn primary" type="submit">บันทึกรหัสใหม่</button>
         </form>
-        <div id="rec-row" hidden><p id="rec-need" class="note1" hidden>บัญชีนี้ยังไม่มีรหัสกู้คืน ถ้าลืมรหัสผ่านจะเข้าโปรแกรมไม่ได้</p><button id="btn-rec" class="sbtn">ออกรหัสกู้คืนใหม่</button></div>
+        <div id="rec-row" hidden><p id="rec-need" class="note1" hidden>บัญชีนี้ยังไม่มีรหัสกู้คืน หากลืมรหัสผ่านจะเข้าโปรแกรมไม่ได้</p><button id="btn-rec" class="sbtn">ออกรหัสกู้คืนใหม่</button></div>
       </section>
       <section>
         <h3>หน้าจอ</h3>
-        <label class="check"><input type="checkbox" id="s-fx"> ภาพเคลื่อนไหวสั้น ๆ ตอนเปิดปิดหน้าและรายการ (ปิดได้ถ้าเครื่องช้า)</label>
+        <label class="check"><input type="checkbox" id="s-fx"> ภาพเคลื่อนไหวสั้น ๆ ขณะเปิดหรือปิดหน้าและรายการ (ปิดได้หากเครื่องทำงานช้า)</label>
       </section>
       <section>
         <h3>โปรแกรม</h3>
         <p>รุ่น <b id="s-ver"></b></p>
-        <div class="row"><button id="s-upd" class="sbtn">ตรวจหารุ่นใหม่</button><span id="s-upd-msg" class="muted small" role="status"></span></div>
+        <div class="row"><button id="s-upd" class="sbtn">ตรวจสอบรุ่นใหม่</button><span id="s-upd-msg" class="muted small" role="status"></span></div>
       </section>
     </div>
     <details id="adm"><summary>สำหรับผู้ดูแลระบบ</summary>
       <section>
         <h3>เชื่อมกับเว็บ</h3>
-        <p class="muted small">ใส่ลิงก์ประตูที่ผู้ดูแลให้ (ลงท้ายด้วย /exec) โปรแกรมจะลองเชื่อมต่อก่อนบันทึก</p>
-        <label>ลิงก์ประตู<input id="s-url" placeholder="https://script.google.com/macros/s/…/exec"></label>
+        <p class="muted small">ระบุลิงก์เชื่อมต่อที่ผู้ดูแลระบบให้ไว้ (ลงท้ายด้วย /exec) โปรแกรมจะลองเชื่อมต่อก่อนบันทึก</p>
+        <label>ลิงก์เชื่อมต่อ<input id="s-url" placeholder="https://script.google.com/macros/s/…/exec"></label>
         <label>ชื่อเครื่องนี้<input id="s-device"></label>
         <label class="check"><input type="checkbox" id="s-clear"> ล้างข้อมูลในเครื่องเมื่อออกจากระบบ (สำหรับเครื่องที่ใช้ร่วมกัน)</label>
         <div class="row"><button id="s-save" class="sbtn primary">ทดสอบและบันทึก</button></div>
@@ -74,7 +75,7 @@
         <div id="adm-in">
           <p class="small"><span id="net"></span> <span id="lastsync"></span> <span id="pending"></span></p>
           <p id="net-err" class="small st-warn"></p>
-          <div class="row"><button id="btn-sync" class="sbtn" title="F5">แลกข้อมูลกับเว็บตอนนี้</button></div>
+          <div class="row"><button id="btn-sync" class="sbtn" title="F5">รับส่งข้อมูลกับเว็บทันที</button></div>
         </div>
       </section>
       <section id="adm-db">
@@ -82,7 +83,7 @@
         <p id="m-status" class="muted small"></p>
         <div id="m-table" class="small"></div>
         <div class="row"><button id="m-migrate" class="sbtn hidden">ย้ายข้อมูลทุกตารางลงเครื่อง</button> <button id="m-force" class="sbtn hidden">ปลดเครื่องหลักเดิมที่เปิดไม่ได้</button></div>
-        <div id="m-hand-box" hidden><h3>ส่งต่อเครื่องหลัก</h3><p class="muted small">ใช้เมื่อจะย้ายไปทำงานที่เครื่องอื่น: ส่งสำเนาทั้งหมดขึ้นเว็บ แล้วเครื่องนี้ดูข้อมูลได้อย่างเดียว จากนั้นเครื่องใหม่กด "ย้ายข้อมูลลงเครื่องนี้" (ต้องมีเน็ต และใช้บัญชีผู้ดูแลระบบ)</p>
+        <div id="m-hand-box" hidden><h3>ส่งต่อเครื่องหลัก</h3><p class="muted small">ใช้เมื่อจะย้ายไปทำงานที่เครื่องอื่น: ส่งสำเนาทั้งหมดขึ้นเว็บ แล้วเครื่องนี้ดูข้อมูลได้อย่างเดียว จากนั้นเครื่องใหม่กด "ย้ายข้อมูลลงเครื่องนี้" (ต้องมีอินเทอร์เน็ต และใช้บัญชีผู้ดูแลระบบ)</p>
           <div class="row"><button id="m-hand" class="sbtn">ส่งต่อเครื่องหลัก</button></div></div>
         <p id="m-msg" class="muted small" role="status"></p>
       </section>
@@ -105,7 +106,7 @@
     <p class="muted small" id="l-ask">ลืมรหัสผ่านให้แจ้งผู้ดูแลระบบ</p>
     <button type="button" class="btn ghost small" id="l-forgot" aria-expanded="false" hidden>ลืมรหัสผ่าน</button>
     <form id="f-rec" hidden>
-      <p class="muted small">ใช้รหัสกู้คืนที่จดไว้ ตั้งรหัสผ่านใหม่ได้เองโดยไม่ต้องใช้เน็ต</p>
+      <p class="muted small">ใช้รหัสกู้คืนที่จดไว้ ตั้งรหัสผ่านใหม่ได้เองโดยไม่ต้องใช้อินเทอร์เน็ต</p>
       <label>ชื่อผู้ใช้<input id="r-user" autocomplete="username" required></label>
       <label>รหัสกู้คืน<input id="r-code" autocomplete="off" required></label>
       <label>รหัสผ่านใหม่ อย่างน้อย 8 ตัว<input id="r-new" type="password" autocomplete="new-password" minlength="8" required></label>
@@ -127,7 +128,9 @@
 
   <!-- หน้างานจัดซื้อ (web/job-ui.js) คำขอจากครู (web/brand-ui.js) ทะเบียน (web/reg-ui.js) -->
   <main id="v-main" class="hidden"><section id="page-proc" class="page"></section><section id="page-doc" class="page pg" hidden></section><section id="page-wish" class="page pg" hidden></section>
-    <section id="page-reg" class="page" hidden><div id="reg-tabs" class="tabs2" role="tablist"></div><div id="page-vendor" class="pg"></div><div id="page-plan" class="pg" hidden></div><div id="page-brand" class="pg" hidden></div></section></main>
+    <section id="page-reg" class="page" hidden><div id="reg-tabs" class="tabs2" role="tablist"></div><div id="page-item" class="pg"></div><div id="page-vendor" class="pg" hidden></div><div id="page-plan" class="pg" hidden></div><div id="page-brand" class="pg" hidden></div></section>
+    <section id="page-info" class="page pg" hidden></section><section id="page-quick" class="page pg" hidden></section>
+    <section id="page-db" class="page" hidden></section></main>
 </div>
 
 <footer id="stat" class="stat"><button type="button" id="stat-b" aria-expanded="false" aria-controls="stat-log" title="ดูบันทึกการทำงานของโปรแกรม"><i id="stat-i" aria-hidden="true"></i><span id="stat-t" role="status">พร้อมทำงาน</span></button></footer>
@@ -138,11 +141,15 @@
 <script src="web/fx.js"></script>
 <script src="web/stat-ui.js"></script>
 <script src="web/thdate.js"></script>
+<script src="web/link-ui.js"></script>
 <script src="web/plan-ui.js"></script>
 <script src="web/brand-ui.js"></script>
 <script src="web/job-ui.js"></script>
 <script src="web/doc-ui.js"></script>
+<script src="web/item-ui.js"></script>
 <script src="web/reg-ui.js"></script>
+<script src="web/db-ui.js"></script>
+<script src="web/quick-ui.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

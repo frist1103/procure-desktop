@@ -1,5 +1,5 @@
 'use strict';
-/** รุ่น 0.12: เครื่องเป็นตัวหลัก — ทำงานประจำทั้งหมดในเครื่อง ไม่มีเน็ตก็ใช้ได้ ส่งขึ้นเว็บเบื้องหลัง */
+/** รุ่น 0.12: เครื่องเป็นเครื่องหลัก ทำงานประจำทั้งหมดในเครื่อง ไม่มีอินเทอร์เน็ตก็ใช้ได้ ส่งขึ้นเว็บเบื้องหลัง */
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
@@ -30,31 +30,31 @@ async function migrated(opt) {
 const offline = (m) => { m.st.offline = true; };
 const calls = (m) => m.st.log.length;
 
-test('ย้ายข้อมูลแบบพาทำครั้งเดียว: งานที่รอส่งถูกส่งก่อน แล้วเครื่องเป็นตัวหลัก ใช้ต่อได้ไม่ต้องล็อกอินใหม่', async () => {
+test('ย้ายข้อมูลแบบพาทำครั้งเดียว: งานที่รอส่งถูกส่งก่อน แล้วเครื่องเป็นเครื่องหลัก ใช้ต่อได้ไม่ต้องเข้าสู่ระบบใหม่', async () => {
   const { m, c, r } = await migrated({
     beforeMigrate: async (c, m) => {
       assert.strictEqual(c.getState().migrateOffer, true, 'ผู้ดูแลเห็นข้อเสนอให้ย้ายข้อมูล');
       offline(m);
-      await c.procCall('apiProcSave', [{ proc: { subject: 'งานตอนเน็ตหลุด' }, items: [], specs: [], committees: [], quotes: [] }]);
+      await c.procCall('apiProcSave', [{ proc: { subject: 'งานตอนอินเทอร์เน็ตขัดข้อง' }, items: [], specs: [], committees: [], quotes: [] }]);
       assert.strictEqual(c.proc.pendingIds().size, 1);
       m.st.offline = false;
     }
   });
   try {
     assert.ok(r.verify.ok);
-    assert.ok(Object.values(m.st.procs).some((d) => d.proc.subject === 'งานตอนเน็ตหลุด'), 'งานที่รอส่งขึ้นเว็บก่อนย้าย ไม่หาย');
-    assert.ok(m.st.claimed && m.st.claimed.device, 'เว็บรู้ว่าเครื่องนี้เป็นตัวหลัก');
+    assert.ok(Object.values(m.st.procs).some((d) => d.proc.subject === 'งานตอนอินเทอร์เน็ตขัดข้อง'), 'งานที่รอส่งขึ้นเว็บก่อนย้าย ไม่หาย');
+    assert.ok(m.st.claimed && m.st.claimed.device, 'เว็บรู้ว่าเครื่องนี้เป็นเครื่องหลัก');
     const s = c.getState();
     assert.strictEqual(s.mode, 'local');
     assert.strictEqual(s.screen, 'main');
     assert.strictEqual(s.user.username, 'admin1');
     assert.strictEqual(s.needRecoveryCode, true, 'ชวนสร้างรหัสกู้คืน');
-    assert.ok(c.listProcs().some((p) => p.subject === 'งานตอนเน็ตหลุด'));
+    assert.ok(c.listProcs().some((p) => p.subject === 'งานตอนอินเทอร์เน็ตขัดข้อง'));
     await assert.rejects(c.migrateAll(), (e) => e.code === 'ALREADY', 'ย้ายทับซ้ำไม่ได้ (ข้อมูลในเครื่องใหม่กว่า)');
   } finally { c.shutdown(); m.close(); }
 });
 
-test('ไม่มีเน็ต: บันทึก ยืนยันขั้น ออกเลขต่อจากเดิม ยกเลิก ประวัติ ผู้ขาย หน่วยงาน ยี่ห้อ — ไม่เรียกเว็บเลย', async () => {
+test('ไม่มีอินเทอร์เน็ต: บันทึก ยืนยันขั้น ออกเลขต่อจากเดิม ยกเลิก ประวัติ ผู้ขาย หน่วยงาน ยี่ห้อ ไม่เรียกเว็บเลย', async () => {
   const { m, c } = await migrated();
   try {
     offline(m);
@@ -95,7 +95,7 @@ test('ไม่มีเน็ต: บันทึก ยืนยันขั�
   } finally { c.shutdown(); m.close(); }
 });
 
-test('ปิดแล้วเปิดโปรแกรมตอนไม่มีเน็ต · ออกแล้วล็อกอินใหม่ · เปลี่ยนรหัส · ลืมรหัสใช้รหัสกู้คืน', async () => {
+test('ปิดแล้วเปิดโปรแกรมตอนไม่มีอินเทอร์เน็ต · ออกแล้วเข้าสู่ระบบใหม่ · เปลี่ยนรหัส · ลืมรหัสใช้รหัสกู้คืน', async () => {
   const { m, c, dir, url, now } = await migrated();
   try {
     offline(m);
@@ -108,9 +108,9 @@ test('ปิดแล้วเปิดโปรแกรมตอนไม่�
     const t0 = Date.now();
     await c2.start();
     const ms = Date.now() - t0;
-    assert.strictEqual(c2.getState().screen, 'main', 'เปิดมาใช้งานได้เลย');
+    assert.strictEqual(c2.getState().screen, 'main', 'เปิดมาใช้งานได้');
     assert.ok(c2.listProcs().some((p) => p.proc_id === saved.proc_id));
-    assert.ok(ms < 5000, 'เปิดโปรแกรมไม่รอเน็ต (' + ms + ' ms)');
+    assert.ok(ms < 5000, 'เปิดโปรแกรมไม่รออินเทอร์เน็ต (' + ms + ' ms)');
     await c2.logout();
     await assert.rejects(c2.login('admin1', 'ผิดรหัส99'), (e) => e.code === 'BAD_LOGIN');
     await c2.login('admin1', 'Pass12345');
@@ -132,13 +132,13 @@ test('ปิดแล้วเปิดโปรแกรมตอนไม่�
   } finally { m.close(); }
 });
 
-test('ส่งขึ้นเว็บเบื้องหลัง: ต่อเน็ตแล้วส่งเอง รับของจากเว็บ (ครูแจ้งความต้องการ บัญชีใหม่ บทบาท) และเตือนเมื่อส่งไม่ได้นาน', async () => {
+test('ส่งขึ้นเว็บเบื้องหลัง: เชื่อมต่ออินเทอร์เน็ตแล้วส่งเอง รับของจากเว็บ (ครูแจ้งความต้องการ บัญชีใหม่ บทบาท) และเตือนเมื่อส่งไม่ได้นาน', async () => {
   const { m, c, now } = await migrated();
   try {
     offline(m);
     const saved = await c.procCall('apiProcSave', [FULL]);
     const r0 = await c.remote.tick();
-    assert.strictEqual(r0, false, 'ไม่มีเน็ต: รอบหน้าค่อยส่ง');
+    assert.strictEqual(r0, false, 'ไม่มีอินเทอร์เน็ต: รอบหน้าค่อยส่ง');
     assert.strictEqual(c.getState().error, '', 'ไม่ขึ้นข้อผิดพลาดบนหน้าจอ');
     m.st.offline = false;
     m.st.wishes = [{ wish_id: 'W00009', item_name: 'ไม้บรรทัด', qty: 5, brand: 'ยี่ห้อครู', state: 'open', created_by: 'teacher@example.com', updated_at: '2026-12-23 10:00:00' }];

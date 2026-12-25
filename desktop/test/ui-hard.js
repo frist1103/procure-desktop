@@ -1,5 +1,5 @@
 'use strict';
-/** กรณีที่คนใช้จริงเจอ: พิมพ์แล้วสลับหน้าทันที ที่เลื่อนไว้ เปิดโปรแกรมใหม่ เน็ตช้า ข้ามร้านค้า จอแคบ รุ่นออฟไลน์ */
+/** กรณีที่คนใช้จริงเจอ: พิมพ์แล้วสลับหน้าทันที ที่เลื่อนไว้ เปิดโปรแกรมใหม่ อินเทอร์เน็ตช้า ข้ามร้านค้า จอแคบ รุ่นออฟไลน์ */
 process.env.PROCURE_MAIN = 'lib';
 const { app } = require('electron');
 const { kit } = require('./ui-kit'), { seed } = require('./ui-seed'), { boot } = require('../src/main/main');
@@ -9,7 +9,7 @@ app.whenReady().then(async () => {
   const ms = (c, u) => js(`(async()=>{const t=performance.now();${c};for(let i=0;i<400;i++){if(${u})break;await new Promise(r=>requestAnimationFrame(r))}return Math.round(performance.now()-t)})()`);
   const step = async (t, f) => { try { await f(); } catch (e) { bad++; console.log('FAIL ' + t + ': ' + e.message + ' ' + K.errs.join(' | ')); await shot('fail'); } };
   await until("!document.getElementById('v-setup').classList.contains('hidden')", 'ตั้งค่า');
-  await js(`document.getElementById('s-url').value=${JSON.stringify(K.url)};document.getElementById('s-save').click()`); await until("!document.getElementById('v-login').classList.contains('hidden')", 'ล็อกอิน');
+  await js(`document.getElementById('s-url').value=${JSON.stringify(K.url)};document.getElementById('s-save').click()`); await until("!document.getElementById('v-login').classList.contains('hidden')", 'เข้าสู่ระบบ');
   await js("document.getElementById('l-user').value='officer1';document.getElementById('l-pass').value='NewPass9999';document.getElementById('f-login').requestSubmit()"); await until("document.querySelectorAll('#proc-list tr.p-card').length>=5", 'หน้าแรก'); await wait(400);
 
   await step('ร่างค้าง', async () => {
@@ -50,7 +50,7 @@ app.whenReady().then(async () => {
   });
   await step('ข้ามร้านค้า', async () => { // PR00003 = ขั้น 3 (ดูตัวอย่างใน seed) · ล้างร้าน
     await click(`tr[data-id="${id}"] .nm`); await until("!!document.getElementById('act-main')", 'แฟ้ม'); await click('[data-step="3"]'); await shot('ahead');
-    ok(await js("document.getElementById('act-main').textContent.includes('ให้เสร็จก่อน')||document.getElementById('act-main').textContent.includes('เหลืออีก')"), 'ข้ามไปขั้นหน้า ปุ่มหลักพากลับไปเรื่องที่ค้าง: ' + await js("document.getElementById('act-main').textContent"));
+    ok(await js("document.getElementById('act-main').textContent.includes('ให้เสร็จก่อน')||document.getElementById('act-main').textContent.includes('เหลืออีก')"), 'ข้ามไปยังขั้นหน้า ปุ่มหลักพากลับไปเรื่องที่ค้าง: ' + await js("document.getElementById('act-main').textContent"));
     await click('#act-main'); await shot('back-to-missing'); await click('#ed-back');
   });
   await step('จอแคบ', async () => {
@@ -61,11 +61,11 @@ app.whenReady().then(async () => {
   await step('รุ่นออฟไลน์', async () => {
     // จำลองสถานะของรุ่นที่ข้อมูลอยู่ในเครื่อง (mode=local) ผ่านเหตุการณ์สถานะจริง
     const S = (await js("window.api.state()")).data; K.win.webContents.send('state', Object.assign({}, S, { mode: 'local', online: false, lastBackup: new Date().toISOString(), needRecoveryCode: true, error: 'net::ERR_INTERNET_DISCONNECTED' })); await wait(300); await shot('local-home');
-    ok(await js("!/ERR_|ออฟไลน์|เซิร์ฟเวอร์/.test(document.body.innerText)&&document.getElementById('sv').textContent.includes('สำรองล่าสุด')"), 'รุ่นออฟไลน์: ไม่มีข้อความเน็ต เห็นเวลาสำรอง');
+    ok(await js("!/ERR_|ออฟไลน์|เซิร์ฟเวอร์/.test(document.body.innerText)&&document.getElementById('sv').textContent.includes('สำรองล่าสุด')"), 'รุ่นออฟไลน์: ไม่มีข้อความอินเทอร์เน็ต เห็นเวลาสำรอง');
     await click('#main-nav [data-view=reg]'); await wait(200); await shot('local-vendor'); await click('#btn-settings'); await wait(300); await shot('local-settings'); await click('#main-nav [data-view=proc]');
   });
   ok(!K.errs.length, 'ไม่มีข้อผิดพลาดในหน้าจอ ' + K.errs.join(' | '));
-  // ปิดโปรแกรมทันทีหลังพิมพ์: ต้องบันทึกก่อนแล้วค่อยปิด
+  // ปิดโปรแกรมทันทีหลังพิมพ์: ต้องบันทึกก่อนแล้วจึงปิด
   await click(`tr[data-id="${id}"] .nm`); await until("!!document.getElementById('act-main')", 'แฟ้ม'); if (!(await js("!!document.querySelector('[data-ik=qty]')"))) await click('[data-top=what]');
   await type('[data-ik="qty"]', '12'); let closed = false; app.on('window-all-closed', () => {}); app.on('before-quit', (e) => { if (!closed) { closed = true; e.preventDefault(); } }); K.win.close();
   for (let i = 0; i < 80 && !closed; i++) await wait(50);

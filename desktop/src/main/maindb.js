@@ -140,17 +140,30 @@ class MainDb {
 
   /** ตารางที่แก้ในเครื่องแล้วยังไม่ได้ส่งขึ้นเว็บ { Name: ลำดับการแก้ } */
   pushDirty() { return this.meta('push_dirty', {}) || {}; }
-  markPush(names) {
+  /** items: Map(รหัสพัสดุ → 'new'|'edit') แถวของทะเบียนพัสดุที่แก้ในคำสั่งนี้ (ตารางนี้ใช้ร่วมกับเว็บ จึงส่งเฉพาะแถวที่แก้) */
+  markPush(names, items) {
     if (!names || !names.length) return;
     const d = this.pushDirty(), seq = (this.meta('push_seq', 0) || 0) + 1;
     names.forEach((n) => { d[n] = seq; });
     this.setMeta('push_seq', seq); this.setMeta('push_dirty', d);
+    if (names.indexOf('Item') >= 0 && items && items.size) {
+      const w = this.itemWait();
+      items.forEach((kind, code) => { w[code] = { seq, isNew: kind === 'new' || !!(w[code] && w[code].isNew) }; });
+      this.setMeta('item_wait', w);
+    }
   }
+  /** พัสดุที่เพิ่ม/แก้ในเครื่องและยังไม่ถึงเว็บ { รหัส: { seq, isNew } } */
+  itemWait() { return this.meta('item_wait', {}) || {}; }
   /** ส่งขึ้นเว็บสำเร็จ: ล้างเฉพาะตารางที่ไม่ได้ถูกแก้ซ้ำระหว่างส่ง */
   clearPush(sent) {
     const d = this.pushDirty();
     Object.keys(sent || {}).forEach((n) => { if (d[n] === sent[n]) delete d[n]; });
     this.setMeta('push_dirty', d);
+    if (sent && sent.Item !== undefined) {
+      const w = this.itemWait();
+      Object.keys(w).forEach((c) => { if (w[c].seq <= sent.Item) delete w[c]; });
+      this.setMeta('item_wait', w);
+    }
   }
 
   /** เทียบจำนวนแถวในเครื่องกับที่เซิร์ฟเวอร์บอก */

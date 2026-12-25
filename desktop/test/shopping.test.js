@@ -1,5 +1,5 @@
 'use strict';
-/** 0.15: ใบรายการไปซื้อ (เอกสารภายใน) · ยี่ห้อต้องไม่ถึงเอกสารราชการ · ใบสั่งซื้อแยกทีละรายการเป็นค่าเริ่มต้น */
+/** 0.15: บัญชีรายการจัดซื้อ (เอกสารภายใน) · ยี่ห้อต้องไม่ถึงเอกสารราชการ · ใบสั่งซื้อแยกทีละรายการเป็นค่าเริ่มต้น */
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs'), os = require('os'), path = require('path');
@@ -33,14 +33,14 @@ test('ข้อมูลที่เข้าเอกสาร 12 แบบ: �
   const b = ctx({ item_mode: 'lot', po_line_desc: 'ชุดเครื่องเขียน', po_line_qty: '2', po_line_unit: 'กล่อง' }, 3);
   assert.strictEqual(b.loops.po.length, 1); assert.strictEqual(b.loops.po[0].desc, 'ชุดเครื่องเขียน'); assert.strictEqual(b.loops.po[0].unit, 'กล่อง'); assert.strictEqual(b.item_count, '1');
   [a, b].forEach((x) => assert.doesNotMatch(JSON.stringify(x), /XBRAND|XMODEL|XNOTE/));
-  const src = bundle({ item_mode: 'set' }); engine.makeData(src, {}, EMPTY); assert.strictEqual(src.proc.item_mode, 'set', 'ไม่แก้ข้อมูลในฐาน');
+  const src = bundle({ item_mode: 'set' }); engine.makeData(src, {}, EMPTY); assert.strictEqual(src.proc.item_mode, 'set', 'ไม่แก้ไขข้อมูลในฐาน');
 });
 
-test('ใบรายการไปซื้อ: มียี่ห้อ รุ่น หมายเหตุ บอกว่าไม่ใช่เอกสารราชการ และ XML ไม่เสียเพราะอักขระพิเศษ', async () => {
+test('บัญชีรายการจัดซื้อ: มียี่ห้อ รุ่น หมายเหตุ บอกว่าไม่ใช่เอกสารราชการ และ XML ไม่เสียเพราะอักขระพิเศษ', async () => {
   const c = shopping.content(engine.makeData(Object.assign(bundle({ project_id: 'A1' }, 40)), {}, EMPTY), { projects: [{ project_id: 'A1', owner_name: 'ครูตัวอย่าง' }], wishes: [] });
   assert.strictEqual(c.items.length, 40); assert.strictEqual(c.who, 'ครูตัวอย่าง');
   const x = await allXml(await shopping.build(c, '2026-12-24'));
-  assert.match(x, /เอกสารภายใน ไม่ใช่เอกสารราชการ/); assert.match(x, /XBRAND/); assert.match(x, /XMODEL-39/); assert.match(x, /XNOTE/); assert.match(x, /<w:tblHeader\/>/);
+  assert.match(x, /เอกสารใช้ภายใน ไม่ใช่เอกสารราชการ/); assert.match(x, /XBRAND/); assert.match(x, /XMODEL-39/); assert.match(x, /XNOTE/); assert.match(x, /<w:tblHeader\/>/);
   assert.match(x, /&lt;ขนาด&gt; &amp; สี &quot;น้ำเงิน&quot;/); assert.doesNotMatch(x, /<ขนาด>/);
   assert.notStrictEqual(shopping.sig(c), shopping.sig(Object.assign({}, c, { phone: '1' })));
 });
@@ -57,7 +57,7 @@ test('ทำจากโปรแกรม: เก็บใน "ใช้ภา�
     const j = { proc: { proc_id: '', subject: 'วัสดุสำนักงาน', reason: 'ใช้สอน', project_name: 'ทดสอบ', admin_group: 'วิชาการ', budget_source: 'อุดหนุน', budget_amount: 1200, tor_order_no: '1', delivery_days: 15, tor_memo_date: '2026-12-20', price_validity_days: 15, warranty_years: 1, repair_days: 7, budget_year: '2570', price_source: 'สืบราคา', responsible_unit: 'งานพัสดุ' },
       items: items(3), specs: ['background', 'objective', 'spec'].map((s) => ({ section: s, line_no: 1, text: 'ก' })), committees: [1, 2, 3].map((n) => ({ kind: 'TOR', seq: n, person_id: 'P' + n, role_label: 'กรรมการ' })), quotes: [] };
     const p = await call('apiProcSave', j), r = await call('apiProcGenerate', p.proc_id, 'shop'); await c.docs.idle();
-    const f = fileURLToPath(r.files[0].url); assert.strictEqual(path.basename(path.dirname(f)), 'ใช้ภายใน'); assert.match(path.basename(f), /ใบรายการไปซื้อ\.docx$/); assert.ok(fs.existsSync(f.replace(/docx$/, 'pdf')), 'มี PDF ด้วย');
+    const f = fileURLToPath(r.files[0].url); assert.strictEqual(path.basename(path.dirname(f)), 'ใช้ภายใน'); assert.match(path.basename(f), /บัญชีรายการจัดซื้อ\.docx$/); assert.ok(fs.existsSync(f.replace(/docx$/, 'pdf')), 'มี PDF ด้วย');
     assert.match(await allXml(fs.readFileSync(f)), /XBRAND/);
     await call('apiProcGenerate', p.proc_id, 'all'); await c.docs.idle();
     const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));
@@ -65,7 +65,7 @@ test('ทำจากโปรแกรม: เก็บใน "ใช้ภา�
     for (const x of official) assert.doesNotMatch(await allXml(fs.readFileSync(x)), /XBRAND|XMODEL|XNOTE/, path.basename(x));
     let g = await call('apiProcGet', p.proc_id); assert.strictEqual(g.docs.SHOP.stale, false); assert.strictEqual(g.docs.F01.stale, false);
     const e = JSON.parse(JSON.stringify(j)); e.proc.proc_id = p.proc_id; e.baseRev = g.proc.rev; e.items[0].brand = 'YBRAND'; await call('apiProcSave', e);
-    g = await call('apiProcGet', p.proc_id); assert.strictEqual(g.docs.SHOP.stale, true, 'เปลี่ยนยี่ห้อ ใบไปซื้อเก่ากว่าข้อมูล'); assert.strictEqual(g.docs.F01.stale, false, 'เปลี่ยนยี่ห้อ เอกสารราชการไม่ต้องทำใหม่');
+    g = await call('apiProcGet', p.proc_id); assert.strictEqual(g.docs.SHOP.stale, true, 'เปลี่ยนยี่ห้อ ใบไปซื้อเก่ากว่าข้อมูล'); assert.strictEqual(g.docs.F01.stale, false, 'เปลี่ยนยี่ห้อ เอกสารราชการไม่ต้องจัดทำใหม่');
     await assert.rejects(call('apiProcUploadDocs', p.proc_id, ['SHOP']), /ไม่พบไฟล์/);
   } finally { c.shutdown(); await m.close(); }
 });

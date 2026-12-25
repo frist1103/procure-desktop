@@ -27,7 +27,7 @@ function setupUpdater(send) {
   autoUpdater.on('error', (e) => {
     if (state.status === 'ready') return;
     const m = String((e && e.message) || e).split('\n')[0].slice(0, 200);
-    if (/net::|ENOTFOUND|ECONN|ETIMEDOUT|EAI_AGAIN|socket|network|getaddrinfo|ERR_INTERNET|ERR_NAME|ERR_PROXY|ERR_CONNECTION/i.test(m)) emit({ status: 'offline', message: 'ยังตรวจอัปเดตไม่ได้ (ไม่มีเน็ต) จะลองใหม่เอง' });
+    if (/net::|ENOTFOUND|ECONN|ETIMEDOUT|EAI_AGAIN|socket|network|getaddrinfo|ERR_INTERNET|ERR_NAME|ERR_PROXY|ERR_CONNECTION/i.test(m)) emit({ status: 'offline', message: 'ยังตรวจสอบรุ่นใหม่ไม่ได้ (ไม่มีอินเทอร์เน็ต) จะลองใหม่โดยอัตโนมัติ' });
     else emit({ status: 'error', message: 'ตรวจหรือดาวน์โหลดอัปเดตไม่ได้: ' + m });
   });
 

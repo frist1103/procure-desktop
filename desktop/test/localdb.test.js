@@ -37,7 +37,7 @@ test('ย้ายข้อมูลทุกตาราง: ผู้ดูแ
     assert.strictEqual(c.main.rows('Procurement').length, 2);
     assert.strictEqual(c.main.rows('ProcItem')[0].description, 'โดรน');
     assert.strictEqual(c.main.rows('Config').find((x) => x.key === 'school_name').value, 'โรงเรียนทดสอบ');
-    assert.ok(c.main.rows('AppUsers').every((u) => u.pw_hash && u.pw_salt), 'มีค่าแฮชรหัสผ่าน (ล็อกอินในเครื่องได้) ไม่มีรหัสจริง');
+    assert.ok(c.main.rows('AppUsers').every((u) => u.pw_hash && u.pw_salt), 'มีค่าแฮชรหัสผ่าน (เข้าสู่ระบบในเครื่องได้) ไม่มีรหัสจริง');
     const n = r.main.numbering;
     assert.strictEqual(n.series[0].max_no, 18);
     assert.deepStrictEqual(n.warnings, []);
@@ -47,7 +47,7 @@ test('ย้ายข้อมูลทุกตาราง: ผู้ดูแ
     assert.ok(files.includes('main.sqlite') && files.some((f) => /^procure-.*\.sqlite$/.test(f)), 'สำรองทั้งฐานหลักและฐานงาน');
     assert.strictEqual(m.st.log.filter((a) => a === 'export_all').length, 1);
 
-    // 0.12: ย้ายแล้วเครื่องเป็นตัวหลัก ย้ายทับซ้ำไม่ได้ (ข้อมูลในเครื่องใหม่กว่าเว็บ)
+    // 0.12: ย้ายแล้วเครื่องเป็นเครื่องหลัก ย้ายทับซ้ำไม่ได้ (ข้อมูลในเครื่องใหม่กว่าเว็บ)
     now.add(60e3);
     await assert.rejects(c.migrateAll(), (e) => e.code === 'ALREADY');
     assert.strictEqual((await c.mainInfo()).canMigrate, false);
@@ -57,7 +57,7 @@ test('ย้ายข้อมูลทุกตาราง: ผู้ดูแ
     assert.match(m2.numbering().warnings[0], /ตัวนับอยู่ที่ 18 แต่ออกเลขไปแล้วถึง 20/);
     m2.close();
 
-    // เปิดโปรแกรมใหม่: ฐานหลักยังอยู่ (ไม่ต้องต่อเน็ต)
+    // เปิดโปรแกรมใหม่: ฐานหลักยังอยู่ (ไม่ต้องเชื่อมต่ออินเทอร์เน็ต)
     c.shutdown();
     const c2 = new Client({ dataDir: dir, secretBox: box, allowLocal: true });
     await c2.ensureMain();
@@ -98,7 +98,7 @@ test('ย้ายข้อมูล: จำนวนไม่ตรงแจ้
     assert.strictEqual(c.getState().mode, 'server');
     delete m.st.exportFail;
     const r = await c.migrateAll();
-    assert.ok(r.verify.ok, 'ย้ายใหม่ได้ (เครื่องเดิมขอเป็นตัวหลักซ้ำได้)');
+    assert.ok(r.verify.ok, 'ย้ายใหม่ได้ (เครื่องเดิมขอเป็นเครื่องหลักซ้ำได้)');
     assert.strictEqual(c.getState().mode, 'local');
     c.shutdown();
   } finally { await m.close(); }
@@ -109,7 +109,7 @@ test('สำรองทุกครั้งที่บันทึกงา�
   const { c, dir, now } = await ready(m, 'off4', ['officer']);
   try {
     const first = c.backups.list();
-    assert.strictEqual(first.length, 1, 'ดึงข้อมูลตอนล็อกอิน = สำรองประจำวัน 1 ชุด');
+    assert.strictEqual(first.length, 1, 'ดึงข้อมูลตอนเข้าสู่ระบบ = สำรองประจำวัน 1 ชุด');
     assert.strictEqual(first[0].reason, 'sync');
     now.add(1000); await c.sync();
     assert.strictEqual(c.backups.list().length, 1, 'วันเดียวกันไม่สำรองซ้ำ');

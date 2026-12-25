@@ -8,12 +8,12 @@ const { createMock } = require('./mock-gateway');
 const { Client, stampMinus } = require('../src/main/client');
 const { isGatewayUrl } = require('../src/main/gateway');
 
-// แทนที่เก็บรหัสของ Windows ในการทดสอบ (กลับด้านข้อความ + ป้าย) — ตรวจว่าไม่เก็บบัตรผ่านแบบตัวตรง
+// แทนที่เก็บรหัสของ Windows ในการทดสอบ (กลับด้านข้อความ + ป้าย) ตรวจว่าไม่เก็บสิทธิ์เข้าใช้งานแบบตัวตรง
 const box = { encrypt: (s) => 'enc:' + Buffer.from(s).toString('base64').split('').reverse().join(''), decrypt: (s) => Buffer.from(s.slice(4).split('').reverse().join(''), 'base64').toString() };
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'procure-'));
 const mk = (dir) => new Client({ dataDir: dir, secretBox: box, allowLocal: true });
 
-test('ลิงก์ประตู: รับเฉพาะลิงก์ Apps Script /exec', () => {
+test('ลิงก์เชื่อมต่อ: รับเฉพาะลิงก์ Apps Script /exec', () => {
   assert.ok(isGatewayUrl('https://script.google.com/macros/s/AKfy-abc_123/exec'));
   assert.ok(isGatewayUrl('https://script.google.com/a/macros/example.ac.th/s/AKfy/exec'));
   assert.ok(!isGatewayUrl('https://evil.example.com/macros/s/x/exec'));
@@ -25,7 +25,7 @@ test('เวลา: ถอยหลังกี่วินาทีแบบเ
   assert.strictEqual(stampMinus('', 5), '');
 });
 
-test('ลำดับเต็ม: ตั้งค่า → ล็อกอิน → บังคับเปลี่ยนรหัส → ดึงข้อมูล → เปิดโปรแกรมใหม่ → ดึงเฉพาะที่เปลี่ยน', async () => {
+test('ลำดับเต็ม: ตั้งค่า → เข้าสู่ระบบ → บังคับเปลี่ยนรหัส → ดึงข้อมูล → เปิดโปรแกรมใหม่ → ดึงเฉพาะที่เปลี่ยน', async () => {
   const m = createMock(); const url = await m.listen(); const dir = tmp();
   try {
     const c = mk(dir);
@@ -41,7 +41,7 @@ test('ลำดับเต็ม: ตั้งค่า → ล็อกอิ�
     const sess = fs.readFileSync(path.join(dir, 'session.json'), 'utf8');
     assert.ok(!/Temp12345/.test(sess), 'ไม่เก็บรหัสผ่าน');
     const tok = Object.keys(m.st.sessions)[0];
-    assert.ok(!sess.includes(tok), 'บัตรผ่านเข้ารหัสก่อนเก็บ');
+    assert.ok(!sess.includes(tok), 'สิทธิ์เข้าใช้งานเข้ารหัสก่อนเก็บ');
 
     await assert.rejects(c.changePassword('Temp12345', 'short'), (e) => e.code === 'WEAK_PASSWORD');
     await c.changePassword('Temp12345', 'NewPass9999');
@@ -56,7 +56,7 @@ test('ลำดับเต็ม: ตั้งค่า → ล็อกอิ�
     assert.strictEqual(c.listProcs({ status: 'requested' }).length, 1);
     c.shutdown();
 
-    // เปิดโปรแกรมใหม่: ใช้เซสชันเดิม ไม่ต้องล็อกอิน, ข้อมูลอ้างอิงไม่ดึงซ้ำ, ได้งานที่แก้ใหม่
+    // เปิดโปรแกรมใหม่: ใช้เซสชันเดิม ไม่ต้องเข้าสู่ระบบ, ข้อมูลอ้างอิงไม่ดึงซ้ำ, ได้งานที่แก้ใหม่
     m.st.now += 60e3;
     m.st.procs.PR00002.proc.subject = 'แก้ชื่อแล้ว';
     m.st.procs.PR00002.proc.updated_at = m.stamp(m.st.now - 1000);
@@ -81,7 +81,7 @@ test('ลำดับเต็ม: ตั้งค่า → ล็อกอิ�
   } finally { await m.close(); }
 });
 
-test('ถูกสั่งออก → กลับหน้าล็อกอิน ข้อมูลในเครื่องยังอยู่; เน็ตหลุด → ออฟไลน์แต่ยังดูงานได้', async () => {
+test('ถูกสั่งออก → กลับหน้าเข้าสู่ระบบ ข้อมูลในเครื่องยังอยู่; อินเทอร์เน็ตขัดข้อง → ออฟไลน์แต่ยังดูงานได้', async () => {
   const m = createMock(); m.st.users.officer1.must_change = false; const url = await m.listen(); const dir = tmp();
   try {
     const c = mk(dir);
@@ -92,7 +92,7 @@ test('ถูกสั่งออก → กลับหน้าล็อกอ
     m.st.offline = true;
     assert.strictEqual(await c.sync(), null);
     assert.strictEqual(c.state.online, false);
-    assert.strictEqual(c.listProcs().length, 2, 'ไม่มีเน็ตก็ยังดูงานได้');
+    assert.strictEqual(c.listProcs().length, 2, 'ไม่มีอินเทอร์เน็ตก็ยังดูงานได้');
     m.st.offline = false;
 
     Object.values(m.st.sessions).forEach((s) => { s.revoked = true; });
